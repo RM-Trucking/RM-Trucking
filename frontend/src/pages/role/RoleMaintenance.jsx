@@ -311,6 +311,7 @@ export default function RoleMaintenance() {
       field: 'assignedCount',
       headerName: activeTab === 0 ? 'No of Employee' : 'No of Customer',
       width: activeTab === 0 ? 140 : 200,
+      headerAlign: activeTab === 0 ? 'left' : 'center',
       align: 'center',
       filterable: false,
       renderCell: ({ row, value }) => value == null || value === '' ? '-' : (
@@ -371,7 +372,7 @@ export default function RoleMaintenance() {
     : [];
 
   return (
-    <Box sx={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', height: `calc(100dvh - ${HEADER.H_DASHBOARD_DESKTOP + 8}px)`, minHeight: 360, px: { xs: 1.5, sm: 2.5 }, pt: 2, pb: 1, width: '100%', minWidth: 0, maxWidth: '100%' }}>
+    <Box sx={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', height: activeTab === 0 ? 'auto' : `calc(100dvh - ${HEADER.H_DASHBOARD_DESKTOP + 8}px)`, minHeight: 360, px: { xs: 1.5, sm: 2.5 }, pt: 2, pb: 1, width: '100%', minWidth: 0, maxWidth: '100%' }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 3, gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
         <Typography variant="subtitle1" sx={{ fontSize: 16, fontWeight: 700, color: '#222' }}>
           Role Maintenance
@@ -441,13 +442,14 @@ export default function RoleMaintenance() {
         </Stack>
       )}
 
-      <Box ref={gridContainerRef} sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', minWidth: 0, mt: 2 }}>
+      <Box ref={gridContainerRef} sx={{ display: 'flex', flexDirection: 'column', flex: activeTab === 0 ? 'none' : 1, minHeight: 0, width: '100%', minWidth: 0, mt: 2 }}>
         <DataGrid
+          autoHeight={activeTab === 0}
           loading={rolesLoading}
           rows={rows}
           columns={columns}
           columnVisibilityModel={{ authorityRole: roleKind === 'EMPLOYEE' }}
-          rowHeight={rowHeight}
+          rowHeight={activeTab === 0 ? 44 : rowHeight}
           columnHeaderHeight={46}
           paginationMode="server"
           rowCount={rolePagination[roleKind]?.totalCount ?? 0}

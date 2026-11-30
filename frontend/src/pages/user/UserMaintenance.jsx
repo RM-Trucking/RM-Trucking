@@ -283,7 +283,6 @@ export default function UserMaintenance() {
   };
 
   const columns = [
-    { field: 'serialNumber', headerName: 'SNo', minWidth: 42, flex: 0.4, sortable: true, filterable: false },
     { field: 'name', headerName: activeTab === 0 ? 'Employee Name' : 'Customer Name', minWidth: 0, flex: 0.9, filterable: false },
     { field: 'loginName', headerName: 'Login Name', minWidth: 0, flex: 1, filterable: false },
     { field: 'role', headerName: 'Role', minWidth: 0, flex: 1, filterable: false },

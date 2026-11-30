@@ -70,7 +70,7 @@ const mapRoles = (items, roleKind) => items.map((role) => ({
   id: role.roleId ?? role.ROLEID ?? role.ROLE_ID ?? role.id ?? role.value,
   role: role.roleName ?? role.ROLENAME ?? role.ROLE_NAME ?? role.name ?? role.NAME ?? role.label ?? '',
   roleKind: String(role.roleKind ?? role.ROLEKIND ?? role.ROLE_KIND ?? roleKind).toUpperCase(),
-  assignedCount: String(role.assignedCount ?? role.employeeCount ?? role.customerCount ?? '').trim(),
+  assignedCount: String(role.userCount ?? role.assignedCount ?? role.employeeCount ?? role.customerCount ?? '').trim(),
   authorityRole: Array.isArray(role.authorityRoles)
     ? role.authorityRoles.map((authorityRole) => authorityRole.name).filter(Boolean).join(', ')
     : role.authorityRoleName ?? role.authorityRole ?? '',

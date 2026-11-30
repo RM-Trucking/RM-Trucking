@@ -29,9 +29,8 @@ export const getUsers = createAsyncThunk(
     return {
       totalCount: data.pagination.totalCount,
       userCounts: data.userCounts,
-      rows: data.data.map((user, index) => ({
+      rows: data.data.map((user) => ({
         id: user.userId,
-        serialNumber: String((page - 1) * pageSize + index + 1).padStart(2, '0'),
         name: user.userName,
         loginName: user.loginUserName,
         email: user.email,

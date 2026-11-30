@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Connection } from 'odbc';
 import { Permission, PermissionApplicationCode, Role, User } from '../../entities/authorization';
@@ -6,7 +6,6 @@ import { AuthorizationRoleKind, AuthorizationStatus } from '../../entities/autho
 import { createPasswordHash, verifyStoredPassword } from '../../utils/password';
 import { sendEmail, sendPasswordResetOtpEmail } from '../../utils/emailService';
 import * as authorizationRepository from '../../database/authorization/authorizationRepository';
-import { getStationDropdown } from '../../database/maintenance/customer';
 
 export interface LoginRequest {
     identifier: string;
@@ -345,14 +344,15 @@ export async function createUser(conn: Connection, input: CreateUserRequest, act
     const email = input.email?.trim();
     if (!userName || !loginUserName || !email) throw new Error('Missing required user fields');
     if (input.userType !== 'EMPLOYEE' && input.userType !== 'CUSTOMER') throw new Error('userType must be EMPLOYEE or CUSTOMER');
-    if (input.userType === 'CUSTOMER' && (!Number.isSafeInteger(input.customerId) || input.customerId! <= 0)) {
+    const customerId = input.customerId ?? null;
+    if (input.userType === 'CUSTOMER' && (customerId === null || !Number.isSafeInteger(customerId) || customerId <= 0)) {
         throw new Error('Customer users require a positive integer customerId');
     }
-    if (input.customerId != null && (!Number.isSafeInteger(input.customerId) || input.customerId <= 0)) {
+    if (customerId !== null && (!Number.isSafeInteger(customerId) || customerId <= 0)) {
         throw new Error('customerId must be a positive integer');
     }
     const stationIds = input.userType === 'CUSTOMER'
-        ? await validateStationIdsForCustomer(conn, input.customerId!, input.stationIds ?? [])
+        ? await validateStationIdsForCustomer(conn, customerId!, input.stationIds ?? [])
         : [];
     if (input.userType === 'EMPLOYEE' && input.stationIds != null && (!Array.isArray(input.stationIds) || input.stationIds.length > 0)) {
         throw new Error('stationIds can only be assigned to CUSTOMER users');
@@ -369,13 +369,6 @@ export async function createUser(conn: Connection, input: CreateUserRequest, act
     ).join('');
     await conn.beginTransaction();
     try {
-        if (customerId !== null && stationIds.length) {
-            const stations = await getStationDropdown(conn, customerId, '');
-            const validStationIds = new Set(stations.map(({ stationId }) => Number(stationId)));
-            if (stationIds.some((id) => !validStationIds.has(id))) {
-                throw new Error('All selected stations must be active and belong to the selected customer');
-            }
-        }
         const user = await authorizationRepository.insertUser(conn, {
             userName,
             loginUserName,

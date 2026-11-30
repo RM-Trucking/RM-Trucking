@@ -13,7 +13,6 @@ import {
   InputAdornment,
   MenuItem,
   Snackbar,
-  SvgIcon,
   Stack,
   Tab,
   Tabs,
@@ -28,6 +27,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import MaintenanceEditIcon from '../../components/MaintenanceEditIcon';
 import { HEADER } from '../../config';
 import { useDispatch, useSelector } from '../../redux/store';
 import { getRoles, getRoleDetails, getAuthorityRoleOptions, selectAuthorityRoles, getPermissionCatalog, clearPermissionCatalog, createRole, updateRole, deleteRole } from '../../redux/slices/role';
@@ -344,9 +344,7 @@ export default function RoleMaintenance() {
           </Tooltip>
           <Tooltip title="Edit role">
             <span><IconButton size="small" aria-label={`Edit ${row.role}`} disabled={row.isSystemManaged === 'Y'} onClick={() => openExistingRole(row, false)}>
-              <SvgIcon>
-                <path d="M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M14 7l3 3m-8 5 3.5-.5L21 6a2.1 2.1 0 0 0-3-3l-8.5 8.5L9 15Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </SvgIcon>
+              <MaintenanceEditIcon />
             </IconButton></span>
           </Tooltip>
           <Tooltip title="Delete role">

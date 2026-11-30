@@ -1,6 +1,21 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import axios from '../../utils/axios';
 
+const timestampFormatter = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+const formatTimestamp = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : timestampFormatter.format(date);
+};
+
 export const getUsers = createAsyncThunk(
   'userMaintenance/getUsers',
   async ({ userType, page, pageSize, search, activeStatus }, { signal }) => {
@@ -13,6 +28,7 @@ export const getUsers = createAsyncThunk(
     }
     return {
       totalCount: data.pagination.totalCount,
+      userCounts: data.userCounts,
       rows: data.data.map((user, index) => ({
         id: user.userId,
         serialNumber: String((page - 1) * pageSize + index + 1).padStart(2, '0'),
@@ -21,12 +37,26 @@ export const getUsers = createAsyncThunk(
         email: user.email,
         companyName: user.companyName ?? '',
         stationList: user.stations?.map(({ stationName }) => stationName) ?? [],
-        role: user.roles?.map(({ name }) => name).join(', ') ?? '',
-        createdDate: user.createdAt ? new Date(user.createdAt).toLocaleString() : '',
-        createdBy: user.createdBy == null ? '' : String(user.createdBy),
+        role: user.roles?.map(({ roleName, name }) => roleName ?? name).filter(Boolean).join(', ') ?? '',
+        roleIds: user.roles?.map(({ roleId }) => Number(roleId)).filter((id) => Number.isSafeInteger(id) && id > 0) ?? [],
+        createdDate: formatTimestamp(user.createdAt),
+        createdBy: user.createdByName ?? (userType === 'CUSTOMER' && user.createdBy != null ? String(user.createdBy) : ''),
+        updatedAt: formatTimestamp(user.updatedAt),
+        updatedBy: user.updatedByName ?? '',
         status: user.activeStatus === 'Y' ? 'Active' : 'Inactive',
       })),
     };
+  },
+);
+
+export const getUserDetails = createAsyncThunk(
+  'userMaintenance/getUserDetails',
+  async (userId, { signal }) => {
+    const { data } = await axios.get(`/authorization/users/${encodeURIComponent(userId)}`, { signal });
+    if (data?.success === false || !data?.data) {
+      throw new Error(data?.message || 'Unable to load user details.');
+    }
+    return data.data;
   },
 );
 
@@ -37,6 +67,25 @@ export const createUser = (user) => async () => {
     return data.data;
   } catch (error) {
     throw new Error(error?.message || error?.error || (typeof error === 'string' ? error : 'Unable to create user.'));
+  }
+};
+
+export const updateUser = (userId, user) => async () => {
+  try {
+    const { data } = await axios.put(`/authorization/users/${encodeURIComponent(userId)}`, user);
+    if (data?.success === false) throw new Error(data.message || 'Unable to update user.');
+    return data.data;
+  } catch (error) {
+    throw new Error(error?.message || error?.error || (typeof error === 'string' ? error : 'Unable to update user.'));
+  }
+};
+
+export const updateUserStatus = (userId, activeStatus) => async () => {
+  try {
+    const { data } = await axios.patch(`/authorization/users/${encodeURIComponent(userId)}/status`, { activeStatus });
+    if (data?.success === false) throw new Error(data.message || 'Unable to update user status.');
+  } catch (error) {
+    throw new Error(error?.message || error?.error || (typeof error === 'string' ? error : 'Unable to update user status.'));
   }
 };
 
@@ -69,6 +118,7 @@ const slice = createSlice({
   name: 'userMaintenance',
   initialState: {
     usersByType: {},
+    userCounts: {},
     customerOptions: [], customerOptionsLoading: false, customerOptionsError: '',
     stationOptions: [], stationOptionsLoading: false, stationOptionsError: '',
   },
@@ -92,7 +142,9 @@ const slice = createSlice({
       .addCase(getUsers.fulfilled, (state, { meta, payload }) => {
         const page = state.usersByType[meta.arg.userType];
         if (page?.requestId !== meta.requestId) return;
-        Object.assign(page, payload, { loading: false });
+        const { rows, totalCount, userCounts } = payload;
+        Object.assign(page, { rows, totalCount, loading: false });
+        if (userCounts) Object.assign(state.userCounts, userCounts);
       })
       .addCase(getUsers.rejected, (state, { meta, error }) => {
         const page = state.usersByType[meta.arg.userType];

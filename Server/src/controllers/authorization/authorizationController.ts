@@ -276,7 +276,8 @@ export async function login(req: Request, res: Response, conn: Connection): Prom
         const result = await authorizationService.login(conn, req.body);
         res.status(200).json({ success: true, data: result });
     } catch (error) {
-        res.status(401).json({ success: false, message: (error as Error).message });
+        const status = error instanceof authorizationService.AmbiguousEmailLoginError ? 409 : 401;
+        res.status(status).json({ success: false, message: (error as Error).message });
     }
 }
 

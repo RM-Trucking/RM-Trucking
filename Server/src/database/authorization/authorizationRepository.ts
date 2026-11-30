@@ -307,6 +307,13 @@ export async function getUserByEmail(conn: Connection, email: string): Promise<U
     return rows[0] ?? null;
 }
 
+export async function getUsersByEmail(conn: Connection, email: string): Promise<UserRecord[]> {
+    return (await conn.query(
+        `SELECT * FROM ${users} WHERE UPPER("email") = UPPER(?) ORDER BY "userId"`,
+        [email],
+    )) as UserRecord[];
+}
+
 function buildUserFilters(
     userType?: 'EMPLOYEE' | 'CUSTOMER',
     search?: string,
@@ -332,6 +339,14 @@ function buildUserFilters(
 }
 
 const userListSelect = `SELECT u."userId", u."userName", u."loginUserName", u."email", u."createdAt", u."createdBy", u."activeStatus", u."userType", u."customerId", u."updatedAt", u."updatedBy", c."customerName", creator."userName" AS "createdByName", updater."userName" AS "updatedByName" FROM ${users} u LEFT JOIN ${SCHEMA}."Customer" c ON c."customerId" = u."customerId" LEFT JOIN ${users} creator ON creator."userId" = u."createdBy" LEFT JOIN ${users} updater ON updater."userId" = u."updatedBy"`;
+
+export async function getUserListItemById(conn: Connection, userId: number): Promise<UserRecord | null> {
+    const rows = (await conn.query(
+        `${userListSelect} WHERE u."userId" = ?`,
+        [userId],
+    )) as UserRecord[];
+    return rows[0] ?? null;
+}
 
 export async function getUsers(
     conn: Connection,

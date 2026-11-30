@@ -8,8 +8,15 @@ import { sendEmail, sendPasswordResetOtpEmail } from '../../utils/emailService';
 import * as authorizationRepository from '../../database/authorization/authorizationRepository';
 
 export interface LoginRequest {
-    loginUserName: string;
+    identifier: string;
     password: string;
+}
+
+export class AmbiguousEmailLoginError extends Error {
+    constructor() {
+        super('Multiple accounts use this email. Please log in using your loginUserName.');
+        this.name = 'AmbiguousEmailLoginError';
+    }
 }
 
 export interface CreateRoleRequest {
@@ -77,8 +84,8 @@ async function addRoleAuditNames(conn: Connection, role: Role): Promise<RoleWith
 
 const JWT_SECRET = process.env.JWT_SECRET || 'authorization-secret';
 const REFRESH_SECRET = process.env.REFRESH_SECRET || 'authorization-refresh-secret';
-const ACCESS_TOKEN_TTL = process.env.JWT_EXPIRY || '3600s';
-const REFRESH_TOKEN_TTL = process.env.REFRESH_EXPIRY || '7d';
+const ACCESS_TOKEN_TTL = '24h';
+const REFRESH_TOKEN_TTL = '30d';
 const RESET_OTP_SECRET = process.env.RESET_OTP_SECRET || process.env.JWT_SECRET || '';
 const RESET_OTP_TTL_MINUTES = Number(process.env.RESET_OTP_TTL_MINUTES || 10);
 const RESET_OTP_MAX_ATTEMPTS = Number(process.env.RESET_OTP_MAX_ATTEMPTS || 5);
@@ -528,15 +535,11 @@ export async function listUsersByRoleId(
     };
 }
 
-export async function getUserById(conn: Connection, userId: number): Promise<UserWithRoleIds | null> {
-    const user = await authorizationRepository.getUserById(conn, userId);
+export async function getUserById(conn: Connection, userId: number): Promise<UserListItem | null> {
+    const user = await authorizationRepository.getUserListItemById(conn, userId);
     if (!user) return null;
-    const { passwordHash: _passwordHash, ...safeUser } = user;
-    return {
-        ...safeUser,
-        roleIds: await authorizationRepository.getUserRoleIds(conn, userId),
-        stationIds: await authorizationRepository.getUserStationIds(conn, userId),
-    };
+    const [userListItem] = await mapUserListItems(conn, [user]);
+    return userListItem ?? null;
 }
 
 export async function setUserActiveStatus(
@@ -544,7 +547,7 @@ export async function setUserActiveStatus(
     userId: number,
     activeStatus: 'Y' | 'N',
     actorUserId: number | null = null,
-): Promise<UserWithRoleIds> {
+): Promise<UserListItem> {
     if (!await authorizationRepository.getUserById(conn, userId)) throw new Error('User not found');
     await authorizationRepository.updateUser(conn, userId, { activeStatus, updatedBy: actorUserId });
     const user = await getUserById(conn, userId);
@@ -566,35 +569,60 @@ export async function removeUserRole(conn: Connection, userId: number, roleId: n
     await authorizationRepository.removeRole(conn, userId, roleId);
 }
 
-export async function login(conn: Connection, input: LoginRequest): Promise<{ user: Omit<User, 'passwordHash'>; roles: RoleWithAuditNames[]; permissions: Permission[]; tokenPair: TokenPair }> {
-    const user = await authorizationRepository.getUserByLoginName(conn, input.loginUserName);
+export async function login(conn: Connection, input: LoginRequest): Promise<TokenPair> {
+    const identifier = input.identifier?.trim();
+    if (!identifier || !input.password) throw new Error('Provide an identifier and password');
+
+    let user = await authorizationRepository.getUserByLoginName(conn, identifier);
+    if (!user) {
+        const matches = await authorizationRepository.getUsersByEmail(conn, identifier);
+        if (matches.length > 1) throw new AmbiguousEmailLoginError();
+        user = matches[0] ?? null;
+    }
     if (!user || user.activeStatus !== 'Y' || !verifyStoredPassword(input.password, user.passwordHash)) throw new Error('Invalid username or password');
     const roles = await getUserRoles(conn, user.userId);
     const permissions = await getUserPermissions(conn, user.userId);
-    const tokenPair = generateTokenPair(user);
-    const { passwordHash: _passwordHash, ...safeUser } = user;
-    return { user: safeUser, roles, permissions, tokenPair };
+    return generateTokenPair(user, roles, permissions);
 }
 
-export function generateTokenPair(user: User): TokenPair {
-    const accessToken = jwt.sign({
-        userId: user.userId,
-        userName: user.userName,
-        email: user.email,
-        userType: user.userType,
-        customerId: user.customerId,
-    }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL } as any);
+export function generateTokenPair(user: User, roles: RoleWithAuditNames[] = [], permissions: Permission[] = []): TokenPair {
+    const accessToken = generateAccessToken(user, roles, permissions);
     const refreshToken = jwt.sign({ userId: user.userId, type: 'refresh' }, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL } as any);
     return { accessToken, refreshToken };
 }
 
-export async function refreshToken(conn: Connection, refreshTokenValue: string): Promise<TokenPair> {
+function generateAccessToken(user: User, roles: RoleWithAuditNames[], permissions: Permission[]): string {
+    return jwt.sign({
+        userId: user.userId,
+        userName: user.userName,
+        loginUserName: user.loginUserName,
+        email: user.email,
+        userType: user.userType,
+        customerId: user.customerId,
+        roles: roles.map(({ roleId, name, roleKind }) => ({ roleId, name, roleKind })),
+        permissions: permissions.map((permission) => ({
+            permissionId: permission.permissionId,
+            permissionCode: permission.permissionCode,
+            displayName: permission.displayName,
+            applicationCode: permission.applicationCode,
+            permissionKey: permission.permissionKey,
+            moduleKey: permission.moduleKey,
+            resourceKey: permission.resourceKey,
+            actionKey: permission.actionKey,
+            description: permission.description,
+        })),
+    }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL } as any);
+}
+
+export async function refreshToken(conn: Connection, refreshTokenValue: string): Promise<{ accessToken: string }> {
     try {
         const payload = jwt.verify(refreshTokenValue, REFRESH_SECRET) as { userId: number; type: string };
         if (payload.type !== 'refresh') throw new Error('Invalid refresh token');
         const user = await authorizationRepository.getUserById(conn, payload.userId);
         if (!user || user.activeStatus !== 'Y') throw new Error('User not active');
-        return generateTokenPair(user);
+        const roles = await getUserRoles(conn, user.userId);
+        const permissions = await getUserPermissions(conn, user.userId);
+        return { accessToken: generateAccessToken(user, roles, permissions) };
     } catch {
         throw new Error('Invalid or expired refresh token');
     }

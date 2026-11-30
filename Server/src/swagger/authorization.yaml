@@ -404,7 +404,27 @@ paths:
       summary: Get a user by ID
       responses:
         "200":
-          description: User details with active role IDs and assigned station IDs
+          description: User details with roles and stations including their names
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  userId: 7
+                  userName: John Doe
+                  loginUserName: john.doe
+                  email: john.doe@customer.com
+                  userType: CUSTOMER
+                  customerId: 1001
+                  customerName: Ventana Customer
+                  roles:
+                    - roleId: 5
+                      roleName: Shipping User
+                  stations:
+                    - stationId: 11
+                      stationName: Station 1
+                  createdByName: Admin User
+                  updatedByName: Manager User
         "404":
           description: User not found
     put:
@@ -459,13 +479,14 @@ paths:
     post:
       tags:
         - Authorization
-      summary: Authenticate a user and return JWT tokens
+      summary: Authenticate using login username or email
+      description: Send one identifier and a password. The identifier may be a login username or email. The 24-hour access token contains the user's role and permission details; these are not duplicated in the response body. Refresh tokens expire in 30 days. Email login is rejected with HTTP 409 when multiple accounts share that email; use the login username as the identifier instead.
       requestBody:
         required: true
         content:
           application/json:
             example:
-              loginUserName: john.doe
+              identifier: john.doe-or-john.doe@warehouse.local
               password: MySecurePass123
       responses:
         "200":
@@ -475,19 +496,18 @@ paths:
               example:
                 success: true
                 data:
-                  user:
-                    userId: 5
-                    userName: John Doe
-                    email: john.doe@warehouse.local
-                    userType: EMPLOYEE
-                  tokenPair:
-                    accessToken: eyJhbGciOi...
-                    refreshToken: eyJhbGciOi...
+                  accessToken: eyJhbGciOi...
+                  refreshToken: eyJhbGciOi...
+        "409":
+          description: Multiple accounts use the supplied email; log in using loginUserName instead
+        "401":
+          description: Invalid credentials
   /api/authorization/refresh:
     post:
       tags:
         - Authorization
-      summary: Refresh access token using refresh token
+      summary: Refresh the access token
+      description: Validates the original 30-day refresh token and issues a new 24-hour access token with current role and permission claims. The existing refresh token remains unchanged and must be retained by the client.
       requestBody:
         required: true
         content:
@@ -496,7 +516,13 @@ paths:
               refreshToken: eyJhbGciOi...
       responses:
         "200":
-          description: Access token refreshed
+          description: New access token issued
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  accessToken: eyJhbGciOi...
   /api/authorization/forgot-password:
     post:
       tags:

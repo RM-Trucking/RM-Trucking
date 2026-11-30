@@ -14,4 +14,5 @@ export interface User {
   customerId: number | null;
   updatedAt: Date;
   updatedBy: number | null;
+  companyName: string | null;
 }

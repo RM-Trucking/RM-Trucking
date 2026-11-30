@@ -43,6 +43,7 @@ export interface CreateUserRequest {
     email: string;
     userType: AuthorizationRoleKind;
     customerId?: number | null;
+    companyName?: string | null;
     roleIds?: number[];
     stationIds?: number[];
 }
@@ -52,6 +53,7 @@ export interface UpdateUserRequest {
     email?: string;
     userType?: AuthorizationRoleKind;
     customerId?: number | null;
+    companyName?: string | null;
     activeStatus?: 'Y' | 'N';
     roleIds?: number[];
     stationIds?: number[];
@@ -351,6 +353,10 @@ export async function createUser(conn: Connection, input: CreateUserRequest, act
     if (customerId !== null && (!Number.isSafeInteger(customerId) || customerId <= 0)) {
         throw new Error('customerId must be a positive integer');
     }
+    if (input.userType === 'EMPLOYEE' && input.companyName?.trim()) {
+        throw new Error('companyName can only be set for CUSTOMER users');
+    }
+    const companyName = input.userType === 'CUSTOMER' ? input.companyName?.trim() || null : null;
     const stationIds = input.userType === 'CUSTOMER'
         ? await validateStationIdsForCustomer(conn, customerId!, input.stationIds ?? [])
         : [];
@@ -376,6 +382,7 @@ export async function createUser(conn: Connection, input: CreateUserRequest, act
             passwordHash: createPasswordHash(generatedPassword),
             userType: input.userType,
             customerId,
+            companyName,
             createdBy: actorUserId,
             updatedBy: actorUserId,
         });
@@ -407,6 +414,12 @@ export async function updateUser(conn: Connection, userId: number, input: Update
     const userType = input.userType ?? existing.userType;
     if (userType !== 'EMPLOYEE' && userType !== 'CUSTOMER') throw new Error('userType must be EMPLOYEE or CUSTOMER');
     const customerId = input.customerId ?? existing.customerId;
+    if (userType === 'EMPLOYEE' && input.companyName?.trim()) {
+        throw new Error('companyName can only be set for CUSTOMER users');
+    }
+    const companyName = userType === 'CUSTOMER'
+        ? input.companyName === undefined ? undefined : input.companyName?.trim() || null
+        : existing.userType === 'CUSTOMER' || input.companyName !== undefined ? null : undefined;
     if (customerId !== null && (!Number.isSafeInteger(customerId) || customerId <= 0)) throw new Error('customerId must be a positive integer');
     if (input.userType !== undefined && input.userType !== existing.userType && input.roleIds === undefined) {
         throw new Error('roleIds must be provided when changing userType');
@@ -434,7 +447,11 @@ export async function updateUser(conn: Connection, userId: number, input: Update
 
     await conn.beginTransaction();
     try {
-        await authorizationRepository.updateUser(conn, userId, { ...input, updatedBy: actorUserId });
+        await authorizationRepository.updateUser(conn, userId, {
+            ...input,
+            ...(companyName !== undefined ? { companyName } : {}),
+            updatedBy: actorUserId,
+        });
         if (stationIds !== undefined) await authorizationRepository.replaceUserStations(conn, userId, stationIds, actorUserId);
         if (roleIds !== undefined) {
             const oldRoles = await authorizationRepository.getUserRoles(conn, userId);

@@ -295,7 +295,7 @@ paths:
       tags:
         - Authorization
       summary: List users by type
-      description: Returns paginated users without password hashes, including role objects, customerName, and station objects. Search matches userName, loginUserName, or email. userCounts are total user counts by type and are unaffected by search or the selected userType.
+      description: Returns paginated users without password hashes, including companyName, role objects, customerName, and station objects. companyName is populated for CUSTOMER users only. Search matches userName, loginUserName, or email. userCounts are total user counts by type and are unaffected by search or the selected userType.
       parameters:
         - in: query
           name: userType
@@ -338,6 +338,7 @@ paths:
                     email: john.doe@customer.com
                     userType: CUSTOMER
                     customerId: 1001
+                    companyName: Ventana
                     customerName: Ventana Customer
                     activeStatus: Y
                     createdBy: 1
@@ -386,8 +387,9 @@ paths:
                   userType: CUSTOMER
                   roleIds: [5]
                   customerId: 1001
+                  companyName: Ventana
                   stationIds: [11, 12]
-            description: CUSTOMER users require a positive customerId and at least one active stationId belonging to that customer. EMPLOYEE users may omit customerId and cannot be assigned stations. A user may have only one role, supplied as a single-item roleIds array matching userType. A random 10-character password is generated, hashed for storage, and sent with the login user name to the provided email address.
+            description: CUSTOMER users require a positive customerId and at least one active stationId belonging to that customer. companyName is optional and only applies to CUSTOMER users. EMPLOYEE users may omit customerId and cannot be assigned stations or a companyName. A user may have only one role, supplied as a single-item roleIds array matching userType. A random 10-character password is generated, hashed for storage, and sent with the login user name to the provided email address.
       responses:
         "201":
           description: User created. data.credentialEmailSent indicates whether the initial credentials email was delivered.
@@ -404,7 +406,7 @@ paths:
       summary: Get a user by ID
       responses:
         "200":
-          description: User details with roles and stations including their names
+          description: User details with companyName, roles, and stations including their names
           content:
             application/json:
               example:
@@ -416,6 +418,7 @@ paths:
                   email: john.doe@customer.com
                   userType: CUSTOMER
                   customerId: 1001
+                  companyName: Ventana
                   customerName: Ventana Customer
                   roles:
                     - roleId: 5
@@ -431,7 +434,7 @@ paths:
       tags:
         - Authorization
       summary: Update a user
-      description: If roleIds is provided, it replaces the user's role assignment and may contain at most one role. If stationIds is provided, it replaces station assignments; CUSTOMER station IDs must be active and belong to the user's customer. stationIds is required when changing to CUSTOMER or changing customerId.
+      description: If roleIds is provided, it replaces the user's role assignment and may contain at most one role. If stationIds is provided, it replaces station assignments; CUSTOMER station IDs must be active and belong to the user's customer. stationIds is required when changing to CUSTOMER or changing customerId. companyName is optional for CUSTOMER users and must be omitted or empty for EMPLOYEE users.
       requestBody:
         required: true
         content:
@@ -452,6 +455,7 @@ paths:
                   userType: CUSTOMER
                   roleIds: [5]
                   customerId: 1001
+                  companyName: Ventana
                   stationIds: [11, 12]
       responses:
         "200":

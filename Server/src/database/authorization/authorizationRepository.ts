@@ -34,6 +34,7 @@ export interface UserRecord {
     activeStatus: 'Y' | 'N';
     userType: 'EMPLOYEE' | 'CUSTOMER';
     customerId: number | null;
+    companyName: string | null;
     customerName?: string | null;
     createdByName?: string | null;
     updatedByName?: string | null;
@@ -338,7 +339,7 @@ function buildUserFilters(
     return { whereClause: ` WHERE ${filters.join(' AND ')}`, values };
 }
 
-const userListSelect = `SELECT u."userId", u."userName", u."loginUserName", u."email", u."createdAt", u."createdBy", u."activeStatus", u."userType", u."customerId", u."updatedAt", u."updatedBy", c."customerName", creator."userName" AS "createdByName", updater."userName" AS "updatedByName" FROM ${users} u LEFT JOIN ${SCHEMA}."Customer" c ON c."customerId" = u."customerId" LEFT JOIN ${users} creator ON creator."userId" = u."createdBy" LEFT JOIN ${users} updater ON updater."userId" = u."updatedBy"`;
+const userListSelect = `SELECT u."userId", u."userName", u."loginUserName", u."email", u."createdAt", u."createdBy", u."activeStatus", u."userType", u."customerId", u."companyName", u."updatedAt", u."updatedBy", c."customerName", creator."userName" AS "createdByName", updater."userName" AS "updatedByName" FROM ${users} u LEFT JOIN ${SCHEMA}."Customer" c ON c."customerId" = u."customerId" LEFT JOIN ${users} creator ON creator."userId" = u."createdBy" LEFT JOIN ${users} updater ON updater."userId" = u."updatedBy"`;
 
 export async function getUserListItemById(conn: Connection, userId: number): Promise<UserRecord | null> {
     const rows = (await conn.query(
@@ -490,12 +491,13 @@ export async function insertUser(conn: Connection, input: {
     passwordHash: string;
     userType: 'EMPLOYEE' | 'CUSTOMER';
     customerId: number | null;
+    companyName: string | null;
     createdBy: number | null;
     updatedBy: number | null;
 }): Promise<UserRecord> {
     await conn.query(
-        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "updatedAt", "updatedBy") VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?)`,
-        [input.userName, input.loginUserName, input.email, input.passwordHash, input.createdBy, input.userType, input.customerId, input.updatedBy] as any[],
+        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "companyName", "updatedAt", "updatedBy") VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?)`,
+        [input.userName, input.loginUserName, input.email, input.passwordHash, input.createdBy, input.userType, input.customerId, input.companyName, input.updatedBy] as any[],
     );
     const result = (await conn.query(`SELECT IDENTITY_VAL_LOCAL() AS "userId" FROM SYSIBM.SYSDUMMY1`)) as Array<{ userId: number }>;
     const user = await getUserById(conn, Number(result[0]?.userId));
@@ -508,6 +510,7 @@ export async function updateUser(conn: Connection, userId: number, input: {
     email?: string;
     userType?: 'EMPLOYEE' | 'CUSTOMER';
     customerId?: number | null;
+    companyName?: string | null;
     activeStatus?: 'Y' | 'N';
     updatedBy?: number | null;
 }): Promise<void> {
@@ -518,6 +521,7 @@ export async function updateUser(conn: Connection, userId: number, input: {
         ['email', 'email'],
         ['userType', 'userType'],
         ['customerId', 'customerId'],
+        ['companyName', 'companyName'],
         ['activeStatus', 'activeStatus'],
         ['updatedBy', 'updatedBy'],
     ] as const) {

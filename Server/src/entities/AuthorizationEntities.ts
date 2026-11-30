@@ -13,6 +13,7 @@ export interface User {
     activeStatus: 'Y' | 'N';
     userType: AuthorizationRoleKind;
     customerId: number | null;
+    companyName: string | null;
 }
 
 export interface PasswordResetOtp {

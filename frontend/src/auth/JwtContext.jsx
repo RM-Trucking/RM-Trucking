@@ -116,13 +116,14 @@ export function AuthProvider({ children }) {
   }, [initialize]);
 
   // LOGIN
-  const login = async (email, password) => {
-    const response = await axios.post('maintenance/auth/login', {
-      loginUserName: email,
+  const login = async (identifier, password) => {
+    const response = await axios.post('/authorization/login', {
+      identifier,
       password,
     });
-    console.log(response);
-    const { accessToken, refreshToken, user } = response.data.data;
+    const loginData = response.data.data;
+    const { accessToken, refreshToken } = loginData.tokenPair ?? loginData;
+    const user = loginData.user ?? jwtDecode(accessToken);
 
     setSession(accessToken, refreshToken);
     axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;

@@ -157,7 +157,7 @@ export const handleTokenRefresh = (exp) => {
 
       if (refreshToken) {
         // Request a new token from your API
-        const response = await axios.post('/maintenance/auth/refresh', { refreshToken });
+        const response = await axios.post('/authorization/refresh', { refreshToken });
         const { accessToken: newAccessToken, refreshToken: newRefreshToken } = response.data.data;
 
         // Reset session with new tokens

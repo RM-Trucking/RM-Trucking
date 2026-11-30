@@ -13,7 +13,6 @@ import {
   InputAdornment,
   MenuItem,
   Snackbar,
-  SvgIcon,
   Stack,
   Tab,
   Tabs,
@@ -28,9 +27,10 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import MaintenanceEditIcon from '../../components/MaintenanceEditIcon';
 import { HEADER } from '../../config';
 import { useDispatch, useSelector } from '../../redux/store';
-import { getRoles, getRoleDetails, getAuthorityRoleOptions, getPermissionCatalog, clearPermissionCatalog, createRole, updateRole, deleteRole } from '../../redux/slices/role';
+import { getRoles, getRoleDetails, getAuthorityRoleOptions, selectAuthorityRoles, getPermissionCatalog, clearPermissionCatalog, createRole, updateRole, deleteRole } from '../../redux/slices/role';
 
 const sampleEmployees = [
   'Avery', 'Jordan', 'Taylor', 'Riley', 'Casey', 'Cameron', 'Morgan', 'Quinn', 'Skyler', 'Jamie',
@@ -71,7 +71,7 @@ const createPermissionValues = (catalog, selectedIds) => Object.fromEntries(
 export default function RoleMaintenance() {
   const dispatch = useDispatch();
   const { employeeRows, customerRows, isLoading: rolesLoading, error: rolesError, roleCounts, rolePagination, permissionCatalogs, saving } = useSelector((state) => state.roledata);
-  const { authorityRoleOptions, authorityRolesLoading, authorityRolesError } = useSelector((state) => state.roledata);
+  const { options: authorityRoleOptions, loading: authorityRolesLoading, error: authorityRolesError } = useSelector((state) => selectAuthorityRoles(state, 'EMPLOYEE'));
 
   const [activeTab, setActiveTab] = useState(0);
   const roleKind = activeTab === 0 ? 'EMPLOYEE' : 'CUSTOMER';
@@ -311,6 +311,7 @@ export default function RoleMaintenance() {
       field: 'assignedCount',
       headerName: activeTab === 0 ? 'No of Employee' : 'No of Customer',
       width: activeTab === 0 ? 140 : 200,
+      headerAlign: activeTab === 0 ? 'left' : 'center',
       align: 'center',
       filterable: false,
       renderCell: ({ row, value }) => value == null || value === '' ? '-' : (
@@ -344,9 +345,7 @@ export default function RoleMaintenance() {
           </Tooltip>
           <Tooltip title="Edit role">
             <span><IconButton size="small" aria-label={`Edit ${row.role}`} disabled={row.isSystemManaged === 'Y'} onClick={() => openExistingRole(row, false)}>
-              <SvgIcon>
-                <path d="M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M14 7l3 3m-8 5 3.5-.5L21 6a2.1 2.1 0 0 0-3-3l-8.5 8.5L9 15Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </SvgIcon>
+              <MaintenanceEditIcon />
             </IconButton></span>
           </Tooltip>
           <Tooltip title="Delete role">
@@ -373,7 +372,7 @@ export default function RoleMaintenance() {
     : [];
 
   return (
-    <Box sx={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', height: `calc(100dvh - ${HEADER.H_DASHBOARD_DESKTOP + 8}px)`, minHeight: 360, px: { xs: 1.5, sm: 2.5 }, pt: 2, pb: 1, width: '100%', minWidth: 0, maxWidth: '100%' }}>
+    <Box sx={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', height: activeTab === 0 ? 'auto' : `calc(100dvh - ${HEADER.H_DASHBOARD_DESKTOP + 8}px)`, minHeight: 360, px: { xs: 1.5, sm: 2.5 }, pt: 2, pb: 1, width: '100%', minWidth: 0, maxWidth: '100%' }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 3, gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
         <Typography variant="subtitle1" sx={{ fontSize: 16, fontWeight: 700, color: '#222' }}>
           Role Maintenance
@@ -443,13 +442,14 @@ export default function RoleMaintenance() {
         </Stack>
       )}
 
-      <Box ref={gridContainerRef} sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', minWidth: 0, mt: 2 }}>
+      <Box ref={gridContainerRef} sx={{ display: 'flex', flexDirection: 'column', flex: activeTab === 0 ? 'none' : 1, minHeight: 0, width: '100%', minWidth: 0, mt: 2 }}>
         <DataGrid
+          autoHeight={activeTab === 0}
           loading={rolesLoading}
           rows={rows}
           columns={columns}
           columnVisibilityModel={{ authorityRole: roleKind === 'EMPLOYEE' }}
-          rowHeight={rowHeight}
+          rowHeight={activeTab === 0 ? 44 : rowHeight}
           columnHeaderHeight={46}
           paginationMode="server"
           rowCount={rolePagination[roleKind]?.totalCount ?? 0}

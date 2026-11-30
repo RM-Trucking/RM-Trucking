@@ -547,6 +547,10 @@ export async function assignRole(conn: Connection, userId: number, roleId: numbe
     );
 }
 
+export async function assignUserStation(conn: Connection, userId: number, stationId: number): Promise<void> {
+    await conn.query(`INSERT INTO ${userStations} ("userId", "stationId") VALUES (?, ?)`, [userId, stationId]);
+}
+
 export async function removeRole(conn: Connection, userId: number, roleId: number): Promise<void> {
     await conn.query(`DELETE FROM ${userRoles} WHERE "userId" = ? AND "roleId" = ?`, [userId, roleId]);
 }

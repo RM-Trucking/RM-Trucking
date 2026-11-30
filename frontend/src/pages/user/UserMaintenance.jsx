@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box,
+  Alert,
   Button,
   Checkbox,
   Chip,
@@ -9,6 +10,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormHelperText,
   IconButton,
   InputLabel,
   InputAdornment,
@@ -24,75 +26,62 @@ import {
   Typography,
 } from '@mui/material';
 import { DataGrid } from '@mui/x-data-grid';
+import { useDispatch, useSelector } from 'react-redux';
 import AddIcon from '@mui/icons-material/Add';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import SearchIcon from '@mui/icons-material/Search';
 import ToggleOffIcon from '@mui/icons-material/ToggleOff';
 import ToggleOnIcon from '@mui/icons-material/ToggleOn';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import MaintenanceEditIcon from '../../components/MaintenanceEditIcon';
 import { HEADER } from '../../config';
+import { getAuthorityRoleOptions, selectAuthorityRoles } from '../../redux/slices/role';
+import { createUser, getCustomerOptions, getStationOptions, getUserDetails, getUsers, selectUserPage, updateUser, updateUserRow, updateUserStatus } from '../../redux/slices/userMaintenance';
 
-const employeeNames = [
-  'James Smith',
-  'Emma Johnson',
-  'Michael Brown',
-  'Olivia Davis',
-  'William Miller',
-  'Sophia Wilson',
-  'Benjamin Moore',
-  'Ava Taylor',
-  'Noah Anderson',
-  'Liam Thomas',
-];
-
-const roles = [
-  'Super Admin',
-  'Ground Staff',
-  'Admin',
-  'Warehouse Staff',
-  'Warehouse Supervisor',
-  'Route Planner',
-  'Loading Dock Operator',
-  'Logistics Admin',
-  'Maintenance Technician',
-  'Ground Staff',
-];
+const existingRolesValue = 'existing-roles';
+const allStationsValue = 'all-stations';
 const customerNames = ['Ventana Customer', 'Acme Distribution', 'Northstar Logistics', 'Pioneer Supply'];
 const customerRoles = ['Ventana Customer', 'Account Admin', 'Shipping User', 'Billing Contact'];
 const stationOptions = ['Station 1', 'Station 2', 'Station 3'];
 
-const createRows = (count, isCustomer = false) =>
-  Array.from({ length: count }, (_, index) => {
-    const name = isCustomer
-      ? customerNames[index % customerNames.length]
-      : employeeNames[index % employeeNames.length];
-
-    return {
-      id: `${isCustomer ? 'customer' : 'employee'}-${index + 1}`,
-      serialNumber: String(index + 1).padStart(2, '0'),
-      name,
-      loginName: isCustomer ? `customer${index + 1}` : name.replace(' ', '.'),
-      email: isCustomer ? `contact${index + 1}@example.com` : `${name.replace(' ', '').toLowerCase()}@rmtruck.com`,
-      companyName: isCustomer ? ['Ventana', 'Acme', 'Northstar', 'Pioneer'][index % 4] : '',
-      stationList: isCustomer ? stationOptions.slice(0, (index % stationOptions.length) + 1) : [],
-      role: isCustomer ? customerRoles[index % customerRoles.length] : roles[index % roles.length],
-      createdDate: '1/23/25, 4:48 PM',
-      createdBy: index === 0 ? '' : 'Admin',
-      status: index === 1 ? 'Inactive' : 'Active',
-    };
-  });
-
 export default function UserMaintenance() {
-  const [employeeRows, setEmployeeRows] = useState(() => createRows(50));
-  const [customerRows, setCustomerRows] = useState(() => createRows(150, true));
+  const dispatch = useDispatch();
+  const {
+    customerOptions, customerOptionsLoading, customerOptionsError,
+    stationOptions: customerStations, stationOptionsLoading, stationOptionsError,
+  } = useSelector((state) => state.userMaintenance);
   const [activeTab, setActiveTab] = useState(0);
+  const employeeTab = activeTab === 0;
+  const roleKind = employeeTab ? 'EMPLOYEE' : 'CUSTOMER';
+  const employeePage = useSelector((state) => selectUserPage(state, 'EMPLOYEE'));
+  const customerPage = useSelector((state) => selectUserPage(state, 'CUSTOMER'));
+  const userCounts = useSelector((state) => state.userMaintenance.userCounts);
+  const { rows, totalCount, loading, error } = employeeTab ? employeePage : customerPage;
+  const { options: authorityRoleOptions, loading: authorityRolesLoading, error: authorityRolesError } = useSelector((state) => selectAuthorityRoles(state, roleKind));
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [filterAnchor, setFilterAnchor] = useState(null);
-  const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 10 });
+  const [employeePagination, setEmployeePagination] = useState({ page: 0, pageSize: 20 });
+  const [customerPagination, setCustomerPagination] = useState({ page: 0, pageSize: 20 });
+  const [userRefresh, setUserRefresh] = useState(0);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [pendingStatusChange, setPendingStatusChange] = useState(null);
+  const activatingUser = pendingStatusChange?.nextStatus === 'Active';
+  const statusUserLabel = pendingStatusChange?.userType === 'CUSTOMER' ? 'Customer' : 'Employee';
+  const [statusError, setStatusError] = useState('');
+  const statusRequestRef = useRef(false);
+  const paginationModel = employeeTab ? employeePagination : customerPagination;
+  const setPaginationModel = employeeTab ? setEmployeePagination : setCustomerPagination;
+  useEffect(() => {
+    const request = dispatch(getUsers({
+      userType: roleKind,
+      page: paginationModel.page + 1,
+      pageSize: paginationModel.pageSize,
+      search: search.trim() || undefined,
+      activeStatus: { Active: 'Y', Inactive: 'N' }[statusFilter],
+    }));
+    return () => request.abort();
+  }, [dispatch, roleKind, paginationModel, userRefresh, search, statusFilter]);
   const gridContainerRef = useRef(null);
   const [gridHeight, setGridHeight] = useState(0);
   useEffect(() => {
@@ -105,39 +94,74 @@ export default function UserMaintenance() {
   // Reserve space for the header, pagination, and grid borders.
   const rowHeight = Math.max(44, Math.floor((gridHeight - 102) / paginationModel.pageSize));
   const [formOpen, setFormOpen] = useState(false);
-  const [detailsRow, setDetailsRow] = useState(null);
+  const [viewingUser, setViewingUser] = useState(false);
+  const [viewLoading, setViewLoading] = useState(false);
+  const viewRequestRef = useRef(null);
+  useEffect(() => () => viewRequestRef.current?.abort(), []);
   const [editingRow, setEditingRow] = useState(null);
   const [formValues, setFormValues] = useState({ name: '', loginName: '', email: '', role: '' });
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formError, setFormError] = useState('');
-
-  const currentRows = activeTab === 0 ? employeeRows : customerRows;
-  const setCurrentRows = activeTab === 0 ? setEmployeeRows : setCustomerRows;
-  const filteredRows = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    return currentRows.filter((row) => {
-      const matchesSearch = !normalizedSearch ||
-        [row.name, row.loginName, row.role, row.createdBy].some((value) => value.toLowerCase().includes(normalizedSearch));
-      return matchesSearch && (statusFilter === 'All' || row.status === statusFilter);
+  const [savingUser, setSavingUser] = useState(false);
+  const savingUserRef = useRef(false);
+  const creatingUser = !editingRow && !viewingUser;
+  const creatingEmployee = employeeTab && creatingUser;
+  const creatingCustomer = !employeeTab && creatingUser;
+  const editingEmployee = employeeTab && Boolean(editingRow);
+  const usesApiRoles = creatingUser || editingEmployee;
+  const formDisabled = savingUser || viewingUser;
+  const customerOptionStatus = creatingCustomer && (
+    customerOptionsLoading ? 'Loading customers…' : customerOptionsError || (customerOptions.length === 0 ? 'No customers available.' : '')
+  );
+  const stationOptionStatus = creatingCustomer && (
+    !formValues.customerId ? 'Select a customer first.'
+      : stationOptionsLoading ? 'Loading stations…'
+      : stationOptionsError || (customerStations.length === 0 ? 'No stations available.' : '')
+  );
+  const availableStations = creatingCustomer
+    ? (formValues.customerId ? customerStations : [])
+    : (viewingUser ? formValues.stationList ?? [] : stationOptions).map((stationName) => ({ stationId: stationName, stationName }));
+  const selectedStations = (creatingCustomer ? formValues.stationIds : formValues.stationList) || [];
+  const customerStationIds = creatingCustomer ? availableStations.map(({ stationId }) => String(stationId)) : [];
+  const allStationsSelected = customerStationIds.length > 0 && customerStationIds.every((id) => selectedStations.includes(id));
+  const apiRoleOptions = authorityRoleOptions.filter(({ id }) => Number.isSafeInteger(Number(id)) && Number(id) > 0);
+  const existingRoleIds = editingRow?.roleIds ?? [];
+  if (editingEmployee && (existingRoleIds.length !== 1 || !apiRoleOptions.some(({ id }) => Number(id) === existingRoleIds[0]))) {
+    apiRoleOptions.unshift({
+      id: existingRoleIds.length === 1 ? existingRoleIds[0] : existingRolesValue,
+      role: editingRow.role || 'No role assigned',
     });
-  }, [currentRows, search, statusFilter]);
+  }
+  const roleOptions = usesApiRoles
+    ? apiRoleOptions
+    : [...new Set([...(viewingUser ? [] : customerRoles), formValues.role].filter(Boolean))].map((role) => ({ id: role, role }));
+  const selectedRole = roleOptions.find(({ id }) => String(id) === formValues.role);
+  const roleOptionStatus = usesApiRoles && (
+    authorityRolesLoading ? 'Loading roles…' : authorityRolesError || (roleOptions.length === 0 ? 'No roles available.' : '')
+  );
 
   const openNewForm = () => {
+    dispatch(getAuthorityRoleOptions(roleKind));
+    if (!employeeTab) dispatch(getCustomerOptions());
     setEditingRow(null);
+    setViewingUser(false);
     setFormValues(activeTab === 0
       ? { name: '', loginName: '', email: '', role: '' }
-      : { name: '', companyName: '', stationList: [], loginName: '', email: '', role: '', password: '', confirmPassword: '' });
+      : { name: '', companyName: '', customerId: '', stationIds: [], loginName: '', email: '', role: '' });
     setFormError('');
-    setShowPassword(false);
-    setShowConfirmPassword(false);
     setFormOpen(true);
   };
 
   const openEditForm = (row) => {
+    if (employeeTab) dispatch(getAuthorityRoleOptions(roleKind));
     setEditingRow(row);
+    setViewingUser(false);
     setFormValues(activeTab === 0
-      ? { name: row.name, loginName: row.loginName, email: row.email || '', role: row.role }
+      ? {
+          name: row.name,
+          loginName: row.loginName,
+          email: row.email || '',
+          role: row.roleIds?.length === 1 ? String(row.roleIds[0]) : existingRolesValue,
+        }
       : {
           name: row.name,
           companyName: row.companyName || '',
@@ -145,65 +169,127 @@ export default function UserMaintenance() {
           loginName: row.loginName,
           email: row.email || '',
           role: row.role,
-          password: '',
-          confirmPassword: '',
         });
     setFormError('');
     setFormOpen(true);
   };
 
-  const saveUser = (event) => {
-    event.preventDefault();
-    if (activeTab === 1) {
-      const password = formValues.password || '';
-      const confirmPassword = formValues.confirmPassword || '';
-      const hasPassword = password.length > 0;
-      const passwordIsValid = password.length >= 8 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password) && /[^A-Za-z0-9]/.test(password);
-
-      if ((!editingRow && !hasPassword) || (hasPassword && !passwordIsValid)) {
-        setFormError('Use at least 8 characters, including uppercase, lowercase, and a special character.');
-        return;
-      }
-      if ((hasPassword || !editingRow) && password !== confirmPassword) {
-        setFormError('Passwords do not match.');
-        return;
+  const openViewForm = async (row) => {
+    viewRequestRef.current?.abort();
+    setEditingRow(null);
+    setViewingUser(true);
+    setViewLoading(true);
+    setFormError('');
+    setFormOpen(true);
+    const request = dispatch(getUserDetails(row.id));
+    viewRequestRef.current = request;
+    try {
+      const user = await request.unwrap();
+      if (viewRequestRef.current !== request) return;
+      setFormValues({
+        name: (employeeTab ? user.userName : user.customerName ?? user.userName) ?? '',
+        loginName: user.loginUserName ?? '',
+        email: user.email ?? '',
+        role: user.roles?.map(({ roleName, name }) => roleName ?? name).filter(Boolean).join(', ') ?? '',
+        companyName: user.companyName ?? '',
+        stationList: [...new Set(user.stations?.map(({ stationName }) => stationName).filter(Boolean))],
+      });
+    } catch (error) {
+      if (viewRequestRef.current === request) setFormError(error?.message || 'Unable to load user details.');
+    } finally {
+      if (viewRequestRef.current === request) {
+        viewRequestRef.current = null;
+        setViewLoading(false);
       }
     }
+  };
 
-    const userValues = Object.fromEntries(
-      Object.entries(formValues).filter(([key]) => key !== 'password' && key !== 'confirmPassword')
-    );
-    const updatedRow = editingRow
-      ? { ...editingRow, ...userValues }
-      : {
-          ...userValues,
-          id: `${activeTab === 0 ? 'employee' : 'customer'}-${Date.now()}`,
-          serialNumber: String(currentRows.length + 1).padStart(2, '0'),
-          createdDate: new Date().toLocaleString(),
-          createdBy: 'Admin',
-          status: 'Active',
+  const closeForm = () => {
+    if (savingUserRef.current) return;
+    viewRequestRef.current?.abort();
+    viewRequestRef.current = null;
+    setFormOpen(false);
+  };
+
+  const saveUser = async (event) => {
+    event.preventDefault();
+    if (viewingUser || savingUserRef.current) return;
+    if (creatingCustomer && (customerOptionStatus || stationOptionStatus || roleOptionStatus || !selectedRole || selectedStations.length === 0)) return;
+    if (creatingUser || editingEmployee) {
+      if (roleOptionStatus || !selectedRole) return;
+
+      savingUserRef.current = true;
+      setSavingUser(true);
+      setFormError('');
+      try {
+        const user = {
+          userName: formValues.name.trim(),
+          email: formValues.email.trim(),
+          userType: roleKind,
+          roleIds: selectedRole.id === existingRolesValue ? existingRoleIds : [Number(selectedRole.id)],
         };
-
-    setCurrentRows((rows) => editingRow
-      ? rows.map((row) => (row.id === editingRow.id ? updatedRow : row))
-      : [...rows, updatedRow]);
+        await dispatch(editingEmployee ? updateUser(editingRow.id, user) : createUser({
+          ...user,
+          loginUserName: formValues.loginName.trim(),
+          ...(creatingCustomer && {
+            customerId: Number(formValues.customerId),
+            stationIds: selectedStations.map(Number),
+          }),
+        }));
+        setUserRefresh((count) => count + 1);
+        setFormOpen(false);
+      } catch (error) {
+        setFormError(error?.message || (editingEmployee ? 'Unable to update user.' : 'Unable to create user.'));
+      } finally {
+        savingUserRef.current = false;
+        setSavingUser(false);
+      }
+      return;
+    }
+    dispatch(updateUserRow({ userType: roleKind, changes: { id: editingRow.id, ...formValues } }));
     setFormError('');
     setFormOpen(false);
   };
 
-  const toggleStatus = (rowId) => {
-    setCurrentRows((rows) => rows.map((row) => (
-      row.id === rowId ? { ...row, status: row.status === 'Active' ? 'Inactive' : 'Active' } : row
-    )));
+  const confirmStatusChange = async () => {
+    if (!pendingStatusChange || statusRequestRef.current) return;
+    const { id, userType, nextStatus } = pendingStatusChange;
+    statusRequestRef.current = true;
+    setUpdatingStatus(true);
+    setStatusError('');
+    try {
+      await dispatch(updateUserStatus(id, nextStatus === 'Active' ? 'Y' : 'N'));
+      dispatch(updateUserRow({ userType, changes: { id, status: nextStatus } }));
+      setPendingStatusChange(null);
+      setUserRefresh((count) => count + 1);
+    } catch (error) {
+      setStatusError(error.message);
+    } finally {
+      statusRequestRef.current = false;
+      setUpdatingStatus(false);
+    }
+  };
+
+  const toggleStatus = (row) => {
+    const nextStatus = row.status === 'Active' ? 'Inactive' : 'Active';
+    setStatusError('');
+    setPendingStatusChange({ id: row.id, name: row.name, userType: roleKind, nextStatus });
+  };
+
+  const cancelStatusChange = () => {
+    if (statusRequestRef.current) return;
+    setPendingStatusChange(null);
+    setStatusError('');
   };
 
   const columns = [
-    { field: 'serialNumber', headerName: 'SNo', minWidth: 42, flex: 0.4, sortable: true, filterable: false },
     { field: 'name', headerName: activeTab === 0 ? 'Employee Name' : 'Customer Name', minWidth: 0, flex: 0.9, filterable: false },
     { field: 'loginName', headerName: 'Login Name', minWidth: 0, flex: 1, filterable: false },
     { field: 'role', headerName: 'Role', minWidth: 0, flex: 1, filterable: false },
     { field: 'createdDate', headerName: 'Created Date', minWidth: 0, flex: 1.1, filterable: false },
     { field: 'createdBy', headerName: 'Created By', minWidth: 0, flex: 0.8, filterable: false },
+    { field: 'updatedAt', headerName: 'Updated At', minWidth: 0, flex: 1.1, filterable: false },
+    { field: 'updatedBy', headerName: 'Updated By', minWidth: 0, flex: 0.8, filterable: false },
     {
       field: 'status',
       headerName: 'Status',
@@ -227,28 +313,35 @@ export default function UserMaintenance() {
     {
       field: 'actions',
       headerName: 'Actions',
+      headerAlign: 'center',
+      align: 'center',
       minWidth: 90,
       flex: 0.8,
       sortable: false,
       filterable: false,
       renderCell: ({ row }) => (
-        <Stack direction="row" alignItems="center" spacing={0}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="center"
+          sx={{ height: '100%', '& .MuiIconButton-root': { color: '#b51f24' }, '& .MuiSvgIcon-root': { fontSize: 20 } }}
+        >
+          <Tooltip title="View details">
+            <IconButton size="small" aria-label={`View ${row.name}`} onClick={() => openViewForm(row)}>
+              <VisibilityIcon />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Edit">
             <IconButton size="small" aria-label={`Edit ${row.name}`} onClick={() => openEditForm(row)}>
-              <EditOutlinedIcon sx={{ fontSize: 16 }} />
+              <MaintenanceEditIcon />
             </IconButton>
           </Tooltip>
           <Tooltip title={row.status === 'Active' ? 'Deactivate' : 'Activate'}>
-            <IconButton size="small" aria-label={`Toggle status for ${row.name}`} onClick={() => toggleStatus(row.id)}>
+            <span><IconButton size="small" disabled={updatingStatus} aria-label={`Toggle status for ${row.name}`} onClick={() => toggleStatus(row)}>
               {row.status === 'Active'
-                ? <ToggleOnIcon sx={{ fontSize: 19, color: '#58ae6b' }} />
-                : <ToggleOffIcon sx={{ fontSize: 19, color: '#ee7777' }} />}
-            </IconButton>
-          </Tooltip>
-          <Tooltip title="View details">
-            <IconButton size="small" aria-label={`View ${row.name}`} onClick={() => setDetailsRow(row)}>
-              <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
-            </IconButton>
+                ? <ToggleOnIcon sx={{ color: '#58ae6b' }} />
+                : <ToggleOffIcon sx={{ color: '#ee7777' }} />}
+            </IconButton></span>
           </Tooltip>
         </Stack>
       ),
@@ -282,13 +375,13 @@ export default function UserMaintenance() {
           value={activeTab}
           onChange={(_, value) => {
             setActiveTab(value);
-            setPaginationModel((model) => ({ ...model, page: 0 }));
+            (value === 0 ? setEmployeePagination : setCustomerPagination)((model) => ({ ...model, page: 0 }));
           }}
           aria-label="User type"
           sx={{ minHeight: 38, '& .MuiTab-root': { minHeight: 38, px: 1, textTransform: 'none', fontSize: 12, color: '#777' }, '& .Mui-selected': { color: '#222' }, '& .MuiTabs-indicator': { bgcolor: '#b51f24', height: 2 } }}
         >
-          <Tab label={`Employee (${employeeRows.length})`} />
-          <Tab label={`Customer (${customerRows.length})`} />
+          <Tab label={`Employee (${userCounts.EMPLOYEE ?? employeePage.totalCount})`} />
+          <Tab label={`Customer (${userCounts.CUSTOMER ?? customerPage.totalCount})`} />
         </Tabs>
 
         <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={0.5} sx={{ pb: { xs: 1, sm: 0 }, width: { xs: '100%', sm: 'auto' }, minWidth: 0 }}>
@@ -330,14 +423,23 @@ export default function UserMaintenance() {
       </Stack>
 
       <Box ref={gridContainerRef} sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', minWidth: 0, mt: 2 }}>
+        {error && (
+          <Alert severity="error" action={<Button color="inherit" onClick={() => setUserRefresh((count) => count + 1)}>Retry</Button>}>
+            {error}
+          </Alert>
+        )}
         <DataGrid
-          rows={filteredRows}
+          key={activeTab}
+          rows={rows}
           columns={columns}
           rowHeight={rowHeight}
           columnHeaderHeight={46}
           paginationModel={paginationModel}
+          paginationMode="server"
+          rowCount={totalCount}
+          loading={loading}
           onPaginationModelChange={setPaginationModel}
-          pageSizeOptions={[10, 25, 50]}
+          pageSizeOptions={[10, 20, 25, 50]}
           disableRowSelectionOnClick
           hideFooterSelectedRowCount
           localeText={{
@@ -357,8 +459,36 @@ export default function UserMaintenance() {
       </Box>
 
       <Dialog
+        open={Boolean(pendingStatusChange)}
+        onClose={cancelStatusChange}
+        aria-labelledby="user-status-title"
+        aria-describedby="user-status-description"
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle id="user-status-title">{activatingUser ? 'Activate' : 'Deactivate'} {statusUserLabel}</DialogTitle>
+        <DialogContent>
+          <Typography id="user-status-description">
+            Are you sure you want to make <strong>{pendingStatusChange?.name}</strong> {activatingUser ? 'active' : 'inactive'}?
+          </Typography>
+          {statusError && <Alert severity="error" sx={{ mt: 2 }}>{statusError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={cancelStatusChange} disabled={updatingStatus} autoFocus>No</Button>
+          <Button
+            variant="contained"
+            color={activatingUser ? 'primary' : 'error'}
+            disabled={updatingStatus}
+            onClick={confirmStatusChange}
+          >
+            {updatingStatus ? 'Updating…' : 'Yes'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={closeForm}
         maxWidth={false}
         PaperProps={{
           sx: {
@@ -373,29 +503,42 @@ export default function UserMaintenance() {
         <Box component="form" onSubmit={saveUser} sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <DialogTitle sx={{ px: 3, py: 2, flexShrink: 0, fontSize: 20, fontWeight: 700 }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ gap: 2, flexWrap: 'wrap' }}>
-              <span>{editingRow ? `Edit ${activeTab === 0 ? 'Employee' : 'Customer'}` : `New ${activeTab === 0 ? 'Employee' : 'Customer'}`}</span>
+              <span>{viewingUser ? 'View' : editingRow ? 'Edit' : 'New'} {employeeTab ? 'Employee' : 'Customer'}</span>
               <Stack direction="row" spacing={1}>
                 <Button
                   size="small"
                   variant="outlined"
-                  onClick={() => setFormOpen(false)}
+                  onClick={closeForm}
+                  disabled={savingUser}
                   sx={{ minWidth: 80, py: 0.75, px: 2, color: '#333', borderColor: '#aaa', fontSize: 14, textTransform: 'none' }}
                 >
-                  Cancel
+                  {viewingUser ? 'Close' : 'Cancel'}
                 </Button>
-                <Button
+                {!viewingUser && <Button
                   size="small"
                   type="submit"
                   variant="contained"
+                  disabled={savingUser || Boolean(roleOptionStatus || customerOptionStatus || stationOptionStatus)}
                   sx={{ minWidth: 80, py: 0.75, px: 2, bgcolor: '#b51f24', fontSize: 14, textTransform: 'none', '&:hover': { bgcolor: '#95191d' } }}
                 >
-                  {editingRow ? 'Save' : 'Add'}
-                </Button>
+                  {savingUser ? (editingRow ? 'Saving…' : 'Adding…') : editingRow ? 'Save' : 'Add'}
+                </Button>}
               </Stack>
             </Stack>
           </DialogTitle>
-          <DialogContent sx={{ px: 3, pt: '16px !important', pb: 3, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-            {activeTab === 0 ? (
+          <DialogContent
+            sx={{
+              px: 3, pt: '16px !important', pb: 3, flex: 1, minHeight: 0, overflowY: 'auto',
+              ...(viewingUser && {
+                '& .MuiInputLabel-root.Mui-disabled, & .MuiInputBase-input.Mui-disabled': {
+                  color: '#000',
+                  WebkitTextFillColor: '#000',
+                },
+              }),
+            }}
+          >
+            {viewingUser && viewLoading && <Typography role="status">Loading user details…</Typography>}
+            {!(viewingUser && (viewLoading || formError)) && (employeeTab ? (
               <Box
                 component="fieldset"
                 sx={{ m: 0, minWidth: 0, px: 2, pt: 2, pb: 3, border: '1px solid #999', borderRadius: 1 }}
@@ -416,6 +559,7 @@ export default function UserMaintenance() {
                   <TextField
                     label="Employee Name"
                     required
+                    disabled={formDisabled}
                     variant="standard"
                     size="small"
                     value={formValues.name}
@@ -426,6 +570,7 @@ export default function UserMaintenance() {
                   <TextField
                     label="Login Employee Name"
                     required
+                    disabled={formDisabled || editingEmployee}
                     variant="standard"
                     size="small"
                     value={formValues.loginName}
@@ -436,6 +581,8 @@ export default function UserMaintenance() {
                   <TextField
                     label="Employee Email ID"
                     type="email"
+                    required={creatingEmployee || editingEmployee}
+                    disabled={formDisabled}
                     variant="standard"
                     size="small"
                     value={formValues.email}
@@ -443,15 +590,24 @@ export default function UserMaintenance() {
                     InputLabelProps={{ shrink: true }}
                     sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1 } }}
                   />
-                  <FormControl required variant="standard" size="small">
+                  <FormControl
+                    required
+                    variant="standard"
+                    size="small"
+                    disabled={formDisabled || Boolean(roleOptionStatus)}
+                    error={usesApiRoles && Boolean(authorityRolesError)}
+                  >
                     <InputLabel sx={{ fontSize: 14 }}>Role</InputLabel>
                     <Select
                       value={formValues.role}
                       onChange={(event) => setFormValues({ ...formValues, role: event.target.value })}
                       sx={{ fontSize: 16, minHeight: 36 }}
                     >
-                      {[...new Set(roles)].map((role) => <MenuItem key={role} value={role}>{role}</MenuItem>)}
+                      {roleOptions.map(({ id, role }) => (
+                        <MenuItem key={id} value={String(id)}>{role}</MenuItem>
+                      ))}
                     </Select>
+                    {roleOptionStatus && <FormHelperText>{roleOptionStatus}</FormHelperText>}
                   </FormControl>
                 </Box>
               </Box>
@@ -470,168 +626,153 @@ export default function UserMaintenance() {
                       gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
                       columnGap: 3.25,
                       rowGap: 2,
-                      alignItems: 'end',
+                      alignItems: 'start',
                       pt: 0.5,
                     }}
                   >
-                    <FormControl required variant="standard" size="small">
+                    <FormControl
+                      required
+                      variant="standard"
+                      size="small"
+                      disabled={formDisabled || Boolean(customerOptionStatus)}
+                      error={creatingCustomer && Boolean(customerOptionsError)}
+                    >
                       <InputLabel sx={{ fontSize: 14 }}>Customer Name</InputLabel>
                       <Select
-                        value={formValues.name}
-                        onChange={(event) => setFormValues({ ...formValues, name: event.target.value })}
+                        value={creatingCustomer ? formValues.customerId : formValues.name}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (creatingCustomer) {
+                            const customer = customerOptions.find(({ customerId }) => String(customerId) === value);
+                            if (customer) {
+                              dispatch(getStationOptions(value));
+                              setFormValues({ ...formValues, customerId: value, name: customer.customerName, stationIds: [] });
+                            }
+                          } else {
+                            setFormValues({ ...formValues, name: value });
+                          }
+                        }}
                         sx={{ fontSize: 16, minHeight: 36 }}
                       >
-                        {[...new Set([...customerNames, formValues.name].filter(Boolean))].map((name) => (
-                          <MenuItem key={name} value={name}>{name}</MenuItem>
-                        ))}
+                        {creatingCustomer
+                          ? customerOptions.map(({ customerId, customerName }) => (
+                              <MenuItem key={customerId} value={String(customerId)}>{customerName}</MenuItem>
+                            ))
+                          : [...new Set([...customerNames, formValues.name].filter(Boolean))].map((name) => (
+                              <MenuItem key={name} value={name}>{name}</MenuItem>
+                            ))}
                       </Select>
+                      {customerOptionStatus && <FormHelperText>{customerOptionStatus}</FormHelperText>}
                     </FormControl>
-                    <FormControl required variant="standard" size="small">
+                    <FormControl
+                      required
+                      variant="standard"
+                      size="small"
+                      disabled={formDisabled || Boolean(stationOptionStatus)}
+                      error={creatingCustomer && Boolean(formValues.customerId && stationOptionsError)}
+                    >
                       <InputLabel sx={{ fontSize: 14 }}>Station List</InputLabel>
                       <Select
                         multiple
-                        value={formValues.stationList || []}
-                        onChange={(event) => setFormValues({ ...formValues, stationList: event.target.value })}
-                        renderValue={(selected) => selected.join(', ')}
+                        value={selectedStations}
+                        onChange={(event) => {
+                          const field = creatingCustomer ? 'stationIds' : 'stationList';
+                          const selected = event.target.value;
+                          const nextStations = creatingCustomer && selected.includes(allStationsValue)
+                            ? (allStationsSelected ? [] : customerStationIds)
+                            : selected;
+                          setFormValues({ ...formValues, [field]: nextStations });
+                        }}
+                        renderValue={(selected) => allStationsSelected ? 'All' : availableStations
+                          .filter(({ stationId }) => selected.includes(String(stationId)))
+                          .map(({ stationName }) => stationName)
+                          .join(', ')}
                         sx={{ fontSize: 16, minHeight: 36 }}
                       >
-                        {stationOptions.map((station) => (
-                          <MenuItem key={station} value={station} dense>
-                            <Checkbox size="small" checked={(formValues.stationList || []).includes(station)} sx={{ p: 0.25, mr: 0.5 }} />
-                            <ListItemText primary={station} primaryTypographyProps={{ fontSize: 16 }} />
+                        {creatingCustomer && !stationOptionStatus && customerStationIds.length > 0 && (
+                          <MenuItem value={allStationsValue} dense>
+                            <Checkbox
+                              size="small"
+                              checked={allStationsSelected}
+                              indeterminate={!allStationsSelected && selectedStations.length > 0}
+                              sx={{ p: 0.25, mr: 0.5 }}
+                            />
+                            <ListItemText primary="All" primaryTypographyProps={{ fontSize: 16 }} />
+                          </MenuItem>
+                        )}
+                        {availableStations.map(({ stationId, stationName }) => (
+                          <MenuItem key={stationId} value={String(stationId)} dense>
+                            <Checkbox size="small" checked={selectedStations.includes(String(stationId))} sx={{ p: 0.25, mr: 0.5 }} />
+                            <ListItemText primary={stationName} primaryTypographyProps={{ fontSize: 16 }} />
                           </MenuItem>
                         ))}
                       </Select>
+                      {stationOptionStatus && <FormHelperText>{stationOptionStatus}</FormHelperText>}
                     </FormControl>
                     <TextField
-                      label="Customer Email ID / Username"
+                      label="Customer Email ID"
                       required
+                      disabled={formDisabled}
                       type="email"
                       variant="standard"
                       size="small"
                       value={formValues.email}
-                      onChange={(event) => setFormValues({ ...formValues, email: event.target.value, loginName: event.target.value })}
+                      onChange={(event) => {
+                        const email = event.target.value;
+                        setFormValues((values) => ({ ...values, email }));
+                      }}
                       InputLabelProps={{ shrink: true }}
-                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1 } }}
+                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1, height: 36, boxSizing: 'border-box' } }}
                     />
-                    <FormControl required variant="standard" size="small">
+                    <TextField
+                      label="Customer Username"
+                      required
+                      disabled={formDisabled}
+                      variant="standard"
+                      size="small"
+                      value={formValues.loginName}
+                      onChange={(event) => setFormValues({ ...formValues, loginName: event.target.value })}
+                      InputLabelProps={{ shrink: true }}
+                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1, height: 36, boxSizing: 'border-box' } }}
+                    />
+                    <FormControl
+                      required
+                      variant="standard"
+                      size="small"
+                      disabled={formDisabled || Boolean(roleOptionStatus)}
+                      error={creatingCustomer && Boolean(authorityRolesError)}
+                    >
                       <InputLabel sx={{ fontSize: 14 }}>Role</InputLabel>
                       <Select
                         value={formValues.role}
                         onChange={(event) => setFormValues({ ...formValues, role: event.target.value })}
                         sx={{ fontSize: 16, minHeight: 36 }}
                       >
-                        {[...new Set([...customerRoles, formValues.role].filter(Boolean))].map((role) => (
-                          <MenuItem key={role} value={role}>{role}</MenuItem>
+                        {roleOptions.map(({ id, role }) => (
+                          <MenuItem key={id} value={String(id)}>{role}</MenuItem>
                         ))}
                       </Select>
+                      {roleOptionStatus && <FormHelperText>{roleOptionStatus}</FormHelperText>}
                     </FormControl>
                     <TextField
                       label="Company Name"
+                      disabled={formDisabled}
                       variant="standard"
                       size="small"
                       value={formValues.companyName || ''}
                       onChange={(event) => setFormValues({ ...formValues, companyName: event.target.value })}
                       InputLabelProps={{ shrink: true }}
-                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1 } }}
+                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1, height: 36, boxSizing: 'border-box' } }}
                     />
                   </Box>
-                </Box>
-
-                <Box
-                  component="fieldset"
-                  sx={{ m: 0, minWidth: 0, px: 1.5, pt: 1.25, pb: 1.75, border: '1px solid #999', borderRadius: 1 }}
-                >
-                  <Typography component="legend" sx={{ px: 0.5, fontSize: 16, fontWeight: 600 }}>
-                    Customer Password Details
-                  </Typography>
-                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(145px, 1fr))' }, columnGap: 3.25, maxWidth: 500, pt: 0.5 }}>
-                    <TextField
-                      label="New Password"
-                      required={!editingRow}
-                      type={showPassword ? 'text' : 'password'}
-                      variant="standard"
-                      size="small"
-                      value={formValues.password || ''}
-                      onChange={(event) => {
-                        setFormValues({ ...formValues, password: event.target.value });
-                        setFormError('');
-                      }}
-                      InputLabelProps={{ shrink: true }}
-                      InputProps={{
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton size="small" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((visible) => !visible)} edge="end">
-                              {showPassword ? <VisibilityOffIcon sx={{ fontSize: 14 }} /> : <VisibilityIcon sx={{ fontSize: 14 }} />}
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1 } }}
-                    />
-                    <TextField
-                      label="Confirm Password"
-                      required={!editingRow}
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      variant="standard"
-                      size="small"
-                      value={formValues.confirmPassword || ''}
-                      onChange={(event) => {
-                        setFormValues({ ...formValues, confirmPassword: event.target.value });
-                        setFormError('');
-                      }}
-                      InputLabelProps={{ shrink: true }}
-                      InputProps={{
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton size="small" aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} onClick={() => setShowConfirmPassword((visible) => !visible)} edge="end">
-                              {showConfirmPassword ? <VisibilityOffIcon sx={{ fontSize: 14 }} /> : <VisibilityIcon sx={{ fontSize: 14 }} />}
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={{ '& .MuiInputLabel-root': { fontSize: 14 }, '& .MuiInputBase-input': { fontSize: 16, py: 1 } }}
-                    />
-                  </Box>
-                  <Box sx={{ mt: 2.5 }}>
-                    <Typography sx={{ mb: 0.5, color: '#777', fontSize: 12 }}>Password Must:</Typography>
-                    {[
-                      ['Include an uppercase and a lowercase letter', /[A-Z]/.test(formValues.password || '') && /[a-z]/.test(formValues.password || '')],
-                      ['Include a number and a special character', /[0-9]/.test(formValues.password || '') && /[^A-Za-z0-9]/.test(formValues.password || '')],
-                      ['Be at least 8 characters long', (formValues.password || '').length >= 8],
-                    ].map(([label, isValid]) => (
-                      <Stack key={label} direction="row" alignItems="center" spacing={0.75} sx={{ mb: 0.2 }}>
-                        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: isValid ? '#55ad6a' : '#aaa' }} />
-                        <Typography sx={{ color: isValid ? '#777' : '#999', fontSize: 12 }}>{label}</Typography>
-                      </Stack>
-                    ))}
-                  </Box>
-                  {formError && <Typography role="alert" sx={{ mt: 1, color: 'error.main', fontSize: 14 }}>{formError}</Typography>}
                 </Box>
               </Stack>
-            )}
+            ))}
+            {formError && <Typography role="alert" sx={{ mt: 1, color: 'error.main', fontSize: 14 }}>{formError}</Typography>}
           </DialogContent>
         </Box>
       </Dialog>
 
-      <Dialog open={Boolean(detailsRow)} onClose={() => setDetailsRow(null)} fullWidth maxWidth="xs">
-        <DialogTitle sx={{ fontSize: 16 }}>User Details</DialogTitle>
-        <DialogContent>
-          {detailsRow && (
-            <Stack spacing={1} sx={{ py: 1 }}>
-              {[['Name', detailsRow.name], ['Login Name', detailsRow.loginName], ['Role', detailsRow.role], ['Created Date', detailsRow.createdDate], ['Created By', detailsRow.createdBy || '—'], ['Status', detailsRow.status]].map(([label, value]) => (
-                <Stack key={label} direction="row" spacing={1}>
-                  <Typography sx={{ width: 110, fontSize: 12, color: '#666' }}>{label}</Typography>
-                  <Typography sx={{ fontSize: 12 }}>{value}</Typography>
-                </Stack>
-              ))}
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDetailsRow(null)}>Close</Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 }

@@ -1,4 +1,4 @@
-import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Connection } from 'odbc';
 import { Permission, PermissionApplicationCode, Role, User } from '../../entities/authorization';
@@ -6,6 +6,7 @@ import { AuthorizationRoleKind, AuthorizationStatus } from '../../entities/autho
 import { createPasswordHash, verifyStoredPassword } from '../../utils/password';
 import { sendEmail, sendPasswordResetOtpEmail } from '../../utils/emailService';
 import * as authorizationRepository from '../../database/authorization/authorizationRepository';
+import { getStationDropdown } from '../../database/maintenance/customer';
 
 export interface LoginRequest {
     identifier: string;
@@ -368,13 +369,20 @@ export async function createUser(conn: Connection, input: CreateUserRequest, act
     ).join('');
     await conn.beginTransaction();
     try {
+        if (customerId !== null && stationIds.length) {
+            const stations = await getStationDropdown(conn, customerId, '');
+            const validStationIds = new Set(stations.map(({ stationId }) => Number(stationId)));
+            if (stationIds.some((id) => !validStationIds.has(id))) {
+                throw new Error('All selected stations must be active and belong to the selected customer');
+            }
+        }
         const user = await authorizationRepository.insertUser(conn, {
             userName,
             loginUserName,
             email,
             passwordHash: createPasswordHash(generatedPassword),
             userType: input.userType,
-            customerId: input.customerId ?? null,
+            customerId,
             createdBy: actorUserId,
             updatedBy: actorUserId,
         });

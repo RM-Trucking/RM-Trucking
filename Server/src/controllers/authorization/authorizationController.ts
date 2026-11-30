@@ -2,6 +2,13 @@ import { Request, Response } from 'express';
 import { Connection } from 'odbc';
 import * as authorizationService from '../../services/authorization/authorizationService';
 
+function parsePositiveInteger(value: unknown, defaultValue: number): number | undefined {
+    if (value === undefined) return defaultValue;
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export async function createRole(req: Request, res: Response, conn: Connection): Promise<void> {
     try {
         const role = await authorizationService.createRole(conn, req.body, Number((req as any).user?.userId) || null);
@@ -33,12 +40,6 @@ export async function listRoles(req: Request, res: Response, conn: Connection): 
             return;
         }
         const roleName = typeof req.query.roleName === 'string' ? req.query.roleName.trim() : undefined;
-        const parsePositiveInteger = (value: unknown, defaultValue: number): number | undefined => {
-            if (value === undefined) return defaultValue;
-            if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined;
-            const parsed = Number(value);
-            return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
-        };
         const page = parsePositiveInteger(req.query.page, 1);
         const pageSize = parsePositiveInteger(req.query.pageSize, 20);
         if (page === undefined || pageSize === undefined || pageSize > 100) {

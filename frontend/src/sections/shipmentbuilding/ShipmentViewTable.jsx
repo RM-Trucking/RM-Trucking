@@ -38,6 +38,7 @@ ShipmentViewTable.PropTypes = {
 
 export default function ShipmentViewTable({ watchedConsolidateFlag, control, setValue, getValues }) {
     const dispatch = useDispatch();
+    const location = useLocation();
     const navigate = useNavigate();
     const apiRef = useGridApiRef();
     const isLoading = useSelector((state) => state?.shipmentbuildingdata?.isLoading);
@@ -50,6 +51,9 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
     const carrierList = useSelector((state) => state?.shipmentbuildingdata?.carrierList);
     const selectedDelName = useSelector((state) => state?.shipmentbuildingdata?.selectedDelName);
     const selectedShipments = useSelector((state) => state?.shipmentbuildingdata?.selectedShipments);
+    const isShipmentListLoading = useSelector(
+        (state) => state?.shipmentbuildingdata?.isShipmentListLoading
+    );
     // pagination model
     const [paginationModel, setPaginationModel] = useState({
         page: 0,
@@ -376,7 +380,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
                 return (
                     <Box sx={{ display: 'flex', alignItems: 'center', height: '100%' }}>
                         <Tooltip title={'View'} arrow sx={{ mr: 1 }}>
-                            <IconButton onClick={() => {
+                            <IconButton disabled={isShipmentListLoading} onClick={() => {
                                 dispatch(setSelectedShipmentBuildObj(params?.row?.rowDetails));
                                 navigate(PATH_DASHBOARD.shipmentBuilding.shipmentView);
                             }}>
@@ -384,7 +388,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
                             </IconButton>
                         </Tooltip>
                         <Tooltip title={'Edit'} arrow sx={{ mr: 1 }}>
-                            <IconButton onClick={() => {
+                            <IconButton disabled={isShipmentListLoading} onClick={() => {
                                 dispatch(setSelectedShipmentBuildObj(params?.row?.rowDetails));
                                 navigate(PATH_DASHBOARD.shipmentBuilding.shipmentEdit);
                             }}>
@@ -392,7 +396,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
                             </IconButton>
                         </Tooltip>
 
-                        {/* <IconButton sx={{ mr: 1 }} onClick={(e) => handleUserMenu(e, rowId)}>
+                        {/* <IconButton disabled={isLoading} sx={{ mr: 1 }} onClick={(e) => handleUserMenu(e, rowId)}>
                             <Iconify icon="qlementine-icons:menu-dots-16" sx={{ color: '#000', cursor: "pointer" }} />
                         </IconButton> */}
 
@@ -539,10 +543,10 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
     useEffect(() => {
         dispatch(setTableBeingViewed('shipment view'));
         dispatch(setSelectedShipmentBuildObj({}));
-        dispatch(getShipmentBuildData({
-            pageNo: paginationModel.page,
-            pageSize: paginationModel.pageSize,
-        }));
+        // dispatch(getShipmentBuildData({
+        //     pageNo: paginationModel.page,
+        //     pageSize: paginationModel.pageSize,
+        // }));
         // dispatch(setSelectedShipments([]));
     }, []);
     useEffect(() => {
@@ -550,6 +554,19 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
             setShipmentSuccessFlag(true);
         }
     }, [shipmentSuccess, operationalMessage])
+    useEffect(() => {
+        if (location.pathname !== PATH_DASHBOARD.shipmentBuilding.root) return;
+        setShipmentViewTableData([]);
+        dispatch(getShipmentBuildData({
+            pageNo: paginationModel.page,
+            pageSize: paginationModel.pageSize,
+        }));
+    }, [
+        location.pathname,
+        paginationModel.page,
+        paginationModel.pageSize,
+        dispatch,
+    ]);
     const transformDataGridRows = (apiResponseArray) => {
         if (!Array.isArray(apiResponseArray)) return [];
 
@@ -668,7 +685,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
                     disableVirtualization={true}
                     rows={shipmentViewTableData || []}
                     columns={shipmentColumns}
-                    loading={isLoading}
+                    loading={isShipmentListLoading}
                     getRowId={(row) => row?.shipmentId}
                     pagination
                     slots={{
@@ -763,7 +780,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
 
             <Snackbar
                 open={shipmentSuccessFlag}
-                autoHideDuration={3000}
+                autoHideDuration={2000}
                 onClose={() => {
                     setShipmentSuccessFlag(false);
                     dispatch(setOperationalMessage(''));

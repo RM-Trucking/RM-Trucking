@@ -34,6 +34,11 @@ export interface UserRecord {
     activeStatus: 'Y' | 'N';
     userType: 'EMPLOYEE' | 'CUSTOMER';
     customerId: number | null;
+    customerName?: string | null;
+    createdByName?: string | null;
+    updatedByName?: string | null;
+    updatedAt: Date;
+    updatedBy: number | null;
 }
 
 export async function getPermissionCatalog(conn: Connection): Promise<any[]> {
@@ -170,7 +175,7 @@ export async function getParentRoles(conn: Connection, childRoleId: number): Pro
 
 export async function assignParentRole(conn: Connection, parentRoleId: number, childRoleId: number, createdBy: number | null): Promise<void> {
     await conn.query(
-        `INSERT INTO ${roleHierarchy} ("parentRoleId", "childRoleId", "createdBy", "createdAt") VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
+        `INSERT INTO ${roleHierarchy} ("parentRoleId", "childRoleId", "createdBy", "createdAt") VALUES (?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE))`,
         [parentRoleId, childRoleId, createdBy] as any[],
     );
 }
@@ -202,7 +207,7 @@ export async function insertRole(conn: Connection, input: {
 }): Promise<RoleRecord> {
     try {
         await conn.query(
-            `INSERT INTO ${roles} ("name", "description", "roleKind", "status", "isSystemManaged", "createdBy", "createdAt", "updatedBy", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP)`,
+            `INSERT INTO ${roles} ("name", "description", "roleKind", "status", "isSystemManaged", "createdBy", "createdAt", "updatedBy", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE))`,
             [input.name, input.description, input.roleKind, input.status, input.isSystemManaged ?? 'N', input.createdBy, input.createdBy] as any[],
         );
     } catch (error) {
@@ -237,7 +242,7 @@ export async function updateRole(conn: Connection, roleId: number, input: {
         }
     }
     if (sets.length === 0) return;
-    sets.push('"updatedAt" = CURRENT_TIMESTAMP');
+    sets.push('"updatedAt" = (CURRENT_TIMESTAMP - CURRENT_TIMEZONE)');
     try {
         await conn.query(`UPDATE ${roles} SET ${sets.join(', ')} WHERE "roleId" = ?`, [...values, roleId] as any[]);
     } catch (error) {
@@ -263,7 +268,7 @@ export async function replaceRolePermissions(conn: Connection, roleId: number, p
         const permissionCode = String(permission.permissionCode ?? permission.PERMISSIONCODE);
         try {
             await conn.query(
-                `INSERT INTO ${rolePermissions} ("roleId", "permissionCode", "grantedBy", "createdAt") VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
+                `INSERT INTO ${rolePermissions} ("roleId", "permissionCode", "grantedBy", "createdAt") VALUES (?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE))`,
                 [roleId, permissionCode, grantedBy] as any[],
             );
         } catch (error) {
@@ -275,6 +280,13 @@ export async function replaceRolePermissions(conn: Connection, roleId: number, p
 export async function getUserById(conn: Connection, userId: number): Promise<UserRecord | null> {
     const rows = (await conn.query(`SELECT * FROM ${users} WHERE "userId" = ?`, [userId])) as UserRecord[];
     return rows[0] ?? null;
+}
+
+export async function getUserNameById(conn: Connection, userId: number | null): Promise<string | null> {
+    if (userId === null) return null;
+    const rows = (await conn.query(`SELECT "userName" FROM ${users} WHERE "userId" = ?`, [userId])) as Array<{ userName?: string; USERNAME?: string }>;
+    const userName = rows[0]?.userName ?? rows[0]?.USERNAME;
+    return userName === undefined ? null : String(userName);
 }
 
 export async function getUserByLoginName(conn: Connection, loginUserName: string): Promise<UserRecord | null> {
@@ -295,54 +307,180 @@ export async function getUserByEmail(conn: Connection, email: string): Promise<U
     return rows[0] ?? null;
 }
 
-export async function getUsers(conn: Connection): Promise<UserRecord[]> {
+export async function getUsersByEmail(conn: Connection, email: string): Promise<UserRecord[]> {
     return (await conn.query(
-        `SELECT "userId", "userName", "loginUserName", "email", "createdAt", "createdBy", "activeStatus", "userType", "customerId" FROM ${users} ORDER BY "userName"`,
+        `SELECT * FROM ${users} WHERE UPPER("email") = UPPER(?) ORDER BY "userId"`,
+        [email],
     )) as UserRecord[];
 }
 
-export interface UserPageOptions {
-    userType?: 'EMPLOYEE' | 'CUSTOMER';
-    page: number;
-    pageSize: number;
-    search?: string;
-    activeStatus?: 'Y' | 'N';
-}
-
-export async function getUsersPage(conn: Connection, { userType, page, pageSize, search, activeStatus }: UserPageOptions) {
+function buildUserFilters(
+    userType?: 'EMPLOYEE' | 'CUSTOMER',
+    search?: string,
+    roleId?: number,
+): { whereClause: string; values: (string | number)[] } {
     const filters: string[] = [];
-    const values: string[] = [];
-    if (userType) {
+    const values: (string | number)[] = [];
+    if (roleId !== undefined) {
+        filters.push(`EXISTS (SELECT 1 FROM ${userRoles} ur WHERE ur."userId" = u."userId" AND ur."roleId" = ?)`);
+        values.push(roleId);
+    }
+    if (userType !== undefined) {
         filters.push('u."userType" = ?');
         values.push(userType);
     }
-    if (activeStatus) {
-        filters.push('u."activeStatus" = ?');
-        values.push(activeStatus);
+    const normalizedSearch = search?.trim();
+    if (normalizedSearch) {
+        filters.push('(UPPER(u."userName") LIKE UPPER(?) OR UPPER(u."loginUserName") LIKE UPPER(?) OR UPPER(u."email") LIKE UPPER(?))');
+        const pattern = `%${normalizedSearch}%`;
+        values.push(pattern, pattern, pattern);
     }
-    if (search) {
-        filters.push(`(
-            LOCATE(?, LOWER(u."userName")) > 0 OR LOCATE(?, LOWER(u."loginUserName")) > 0
-            OR LOCATE(?, CAST(u."createdBy" AS VARCHAR(20))) > 0
-            OR EXISTS (
-                SELECT 1 FROM ${userRoles} ur JOIN ${roles} r ON r."roleId" = ur."roleId"
-                WHERE ur."userId" = u."userId" AND ur."assignmentStatus" = 'ACTIVE'
-                    AND r."status" = 'ACTIVE' AND LOCATE(?, LOWER(r."name")) > 0
-            )
-        )`);
-        values.push(...Array<string>(4).fill(search.toLowerCase()));
+    return { whereClause: ` WHERE ${filters.join(' AND ')}`, values };
+}
+
+const userListSelect = `SELECT u."userId", u."userName", u."loginUserName", u."email", u."createdAt", u."createdBy", u."activeStatus", u."userType", u."customerId", u."updatedAt", u."updatedBy", c."customerName", creator."userName" AS "createdByName", updater."userName" AS "updatedByName" FROM ${users} u LEFT JOIN ${SCHEMA}."Customer" c ON c."customerId" = u."customerId" LEFT JOIN ${users} creator ON creator."userId" = u."createdBy" LEFT JOIN ${users} updater ON updater."userId" = u."updatedBy"`;
+
+export async function getUserListItemById(conn: Connection, userId: number): Promise<UserRecord | null> {
+    const rows = (await conn.query(
+        `${userListSelect} WHERE u."userId" = ?`,
+        [userId],
+    )) as UserRecord[];
+    return rows[0] ?? null;
+}
+
+export async function getUsers(
+    conn: Connection,
+    userType: 'EMPLOYEE' | 'CUSTOMER',
+    search: string | undefined,
+    page: number,
+    pageSize: number,
+): Promise<UserRecord[]> {
+    const { whereClause, values } = buildUserFilters(userType, search);
+    const offset = (page - 1) * pageSize;
+    return (await conn.query(
+        `${userListSelect}${whereClause} ORDER BY u."userName" OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+        [...values, offset, pageSize],
+    )) as UserRecord[];
+}
+
+export async function getUsersByRoleId(conn: Connection, roleId: number, search: string | undefined, page: number, pageSize: number): Promise<UserRecord[]> {
+    const { whereClause, values } = buildUserFilters(undefined, search, roleId);
+    const offset = (page - 1) * pageSize;
+    return (await conn.query(
+        `${userListSelect}${whereClause} ORDER BY u."userName" OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+        [...values, offset, pageSize],
+    )) as UserRecord[];
+}
+
+export async function countUsers(conn: Connection, userType: 'EMPLOYEE' | 'CUSTOMER', search?: string): Promise<number> {
+    const { whereClause, values } = buildUserFilters(userType, search);
+    const rows = (await conn.query(
+        `SELECT COUNT(*) AS "totalCount" FROM ${users} u${whereClause}`,
+        values,
+    )) as Array<{ totalCount?: number; TOTALCOUNT?: number }>;
+    return Number(rows[0]?.totalCount ?? rows[0]?.TOTALCOUNT ?? 0);
+}
+
+export async function countUsersByRoleId(conn: Connection, roleId: number, search?: string): Promise<number> {
+    const { whereClause, values } = buildUserFilters(undefined, search, roleId);
+    const rows = (await conn.query(
+        `SELECT COUNT(*) AS "totalCount" FROM ${users} u${whereClause}`,
+        values,
+    )) as Array<{ totalCount?: number; TOTALCOUNT?: number }>;
+    return Number(rows[0]?.totalCount ?? rows[0]?.TOTALCOUNT ?? 0);
+}
+
+export async function countUsersByRoleIds(conn: Connection, roleIds: number[]): Promise<Record<number, number>> {
+    const counts: Record<number, number> = Object.fromEntries(roleIds.map((roleId) => [roleId, 0]));
+    if (roleIds.length === 0) return counts;
+    const placeholders = roleIds.map(() => '?').join(', ');
+    const rows = (await conn.query(
+        `SELECT "roleId", COUNT(DISTINCT "userId") AS "userCount" FROM ${userRoles} WHERE "roleId" IN (${placeholders}) GROUP BY "roleId"`,
+        roleIds,
+    )) as Array<{ roleId?: number; ROLEID?: number; userCount?: number; USERCOUNT?: number }>;
+    for (const row of rows) {
+        const roleId = Number(row.roleId ?? row.ROLEID);
+        counts[roleId] = Number(row.userCount ?? row.USERCOUNT ?? 0);
     }
-    const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';
-    const counts = await conn.query(
-        `SELECT COUNT(*) AS "totalCount" FROM ${users} u${where}`, values,
-    ) as Array<{ totalCount?: number; TOTALCOUNT?: number }>;
-    const rows = await conn.query(
-        `SELECT u."userId", u."userName", u."loginUserName", u."email", u."createdAt", u."createdBy",
-            u."activeStatus", u."userType", u."customerId" FROM ${users} u${where}
-            ORDER BY u."userName", u."userId" OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
-        [...values, (page - 1) * pageSize, pageSize],
-    ) as UserRecord[];
-    return { rows, totalCount: Number(counts[0]?.totalCount ?? counts[0]?.TOTALCOUNT ?? 0) };
+    return counts;
+}
+
+export async function countUsersByType(conn: Connection): Promise<Record<'EMPLOYEE' | 'CUSTOMER', number>> {
+    const rows = (await conn.query(
+        `SELECT "userType", COUNT(*) AS "userCount" FROM ${users} GROUP BY "userType"`,
+    )) as Array<{ userType?: string; USERTYPE?: string; userCount?: number; USERCOUNT?: number }>;
+    const counts: Record<'EMPLOYEE' | 'CUSTOMER', number> = { EMPLOYEE: 0, CUSTOMER: 0 };
+    for (const row of rows) {
+        const userType = String(row.userType ?? row.USERTYPE ?? '').toUpperCase();
+        if (userType === 'EMPLOYEE' || userType === 'CUSTOMER') {
+            counts[userType] = Number(row.userCount ?? row.USERCOUNT ?? 0);
+        }
+    }
+    return counts;
+}
+
+export async function getUserRoleIds(conn: Connection, userId: number): Promise<number[]> {
+    const rows = (await conn.query(
+        `SELECT ur."roleId" FROM ${userRoles} ur INNER JOIN ${roles} r ON r."roleId" = ur."roleId" WHERE ur."userId" = ? AND r."status" = 'ACTIVE' ORDER BY ur."roleId"`,
+        [userId],
+    )) as Array<{ roleId?: number; ROLEID?: number }>;
+    return rows.map((row) => Number(row.roleId ?? row.ROLEID));
+}
+
+export async function getUserRoleDetailsForUsers(conn: Connection, userIds: number[]): Promise<Array<{ userId: number; roleId: number; roleName: string }>> {
+    if (userIds.length === 0) return [];
+    const placeholders = userIds.map(() => '?').join(', ');
+    const rows = (await conn.query(
+        `SELECT ur."userId", ur."roleId", r."name" AS "roleName" FROM ${userRoles} ur INNER JOIN ${roles} r ON r."roleId" = ur."roleId" WHERE r."status" = 'ACTIVE' AND ur."userId" IN (${placeholders}) ORDER BY ur."userId", ur."roleId"`,
+        userIds,
+    )) as Array<{ userId?: number; USERID?: number; roleId?: number; ROLEID?: number; roleName?: string; ROLENAME?: string }>;
+    return rows.map((row) => ({
+        userId: Number(row.userId ?? row.USERID),
+        roleId: Number(row.roleId ?? row.ROLEID),
+        roleName: String(row.roleName ?? row.ROLENAME ?? ''),
+    }));
+}
+
+export async function getActiveStationIdsForCustomer(conn: Connection, customerId: number, stationIds: number[]): Promise<number[]> {
+    if (stationIds.length === 0) return [];
+    const placeholders = stationIds.map(() => '?').join(', ');
+    const rows = (await conn.query(
+        `SELECT "stationId" FROM ${SCHEMA}."Station" WHERE "customerId" = ? AND "activeStatus" = 'Y' AND "stationId" IN (${placeholders})`,
+        [customerId, ...stationIds],
+    )) as Array<{ stationId?: number; STATIONID?: number }>;
+    return rows.map((row) => Number(row.stationId ?? row.STATIONID));
+}
+
+export async function getUserStationIds(conn: Connection, userId: number): Promise<number[]> {
+    const rows = (await conn.query(
+        `SELECT "stationId" FROM ${userStations} WHERE "userId" = ? ORDER BY "stationId"`,
+        [userId],
+    )) as Array<{ stationId?: number; STATIONID?: number }>;
+    return rows.map((row) => Number(row.stationId ?? row.STATIONID));
+}
+
+export async function getUserStationDetailsForUsers(conn: Connection, userIds: number[]): Promise<Array<{ userId: number; stationId: number; stationName: string }>> {
+    if (userIds.length === 0) return [];
+    const placeholders = userIds.map(() => '?').join(', ');
+    const rows = (await conn.query(
+        `SELECT us."userId", us."stationId", s."stationName" FROM ${userStations} us INNER JOIN ${SCHEMA}."Station" s ON s."stationId" = us."stationId" WHERE us."userId" IN (${placeholders}) ORDER BY us."userId", s."stationName"`,
+        userIds,
+    )) as Array<{ userId?: number; USERID?: number; stationId?: number; STATIONID?: number; stationName?: string; STATIONNAME?: string }>;
+    return rows.map((row) => ({
+        userId: Number(row.userId ?? row.USERID),
+        stationId: Number(row.stationId ?? row.STATIONID),
+        stationName: String(row.stationName ?? row.STATIONNAME ?? ''),
+    }));
+}
+
+export async function replaceUserStations(conn: Connection, userId: number, stationIds: number[], createdBy: number | null): Promise<void> {
+    await conn.query(`DELETE FROM ${userStations} WHERE "userId" = ?`, [userId]);
+    for (const stationId of stationIds) {
+        await conn.query(
+            `INSERT INTO ${userStations} ("userId", "stationId", "createdBy", "createdAt") VALUES (?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE))`,
+            [userId, stationId, createdBy] as any[],
+        );
+    }
 }
 
 export async function insertUser(conn: Connection, input: {
@@ -353,10 +491,11 @@ export async function insertUser(conn: Connection, input: {
     userType: 'EMPLOYEE' | 'CUSTOMER';
     customerId: number | null;
     createdBy: number | null;
+    updatedBy: number | null;
 }): Promise<UserRecord> {
     await conn.query(
-        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId") VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'Y', ?, ?)`,
-        [input.userName, input.loginUserName, input.email, input.passwordHash, input.createdBy, input.userType, input.customerId] as any[],
+        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "updatedAt", "updatedBy") VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?)`,
+        [input.userName, input.loginUserName, input.email, input.passwordHash, input.createdBy, input.userType, input.customerId, input.updatedBy] as any[],
     );
     const result = (await conn.query(`SELECT IDENTITY_VAL_LOCAL() AS "userId" FROM SYSIBM.SYSDUMMY1`)) as Array<{ userId: number }>;
     const user = await getUserById(conn, Number(result[0]?.userId));
@@ -370,6 +509,7 @@ export async function updateUser(conn: Connection, userId: number, input: {
     userType?: 'EMPLOYEE' | 'CUSTOMER';
     customerId?: number | null;
     activeStatus?: 'Y' | 'N';
+    updatedBy?: number | null;
 }): Promise<void> {
     const sets: string[] = [];
     const values: any[] = [];
@@ -379,6 +519,7 @@ export async function updateUser(conn: Connection, userId: number, input: {
         ['userType', 'userType'],
         ['customerId', 'customerId'],
         ['activeStatus', 'activeStatus'],
+        ['updatedBy', 'updatedBy'],
     ] as const) {
         if (input[field] !== undefined) {
             sets.push(`"${column}" = ?`);
@@ -386,29 +527,23 @@ export async function updateUser(conn: Connection, userId: number, input: {
         }
     }
     if (sets.length > 0) {
+        sets.push('"updatedAt" = (CURRENT_TIMESTAMP - CURRENT_TIMEZONE)');
         await conn.query(`UPDATE ${users} SET ${sets.join(', ')} WHERE "userId" = ?`, [...values, userId] as any[]);
     }
 }
 
 export async function getUserRoles(conn: Connection, userId: number): Promise<RoleRecord[]> {
     return (await conn.query(
-        `SELECT r.* FROM ${roles} r INNER JOIN ${userRoles} ur ON ur."roleId" = r."roleId" WHERE ur."userId" = ? AND ur."assignmentStatus" = 'ACTIVE' AND r."status" = 'ACTIVE' ORDER BY r."name"`,
+        `SELECT r.* FROM ${roles} r INNER JOIN ${userRoles} ur ON ur."roleId" = r."roleId" WHERE ur."userId" = ? AND r."status" = 'ACTIVE' ORDER BY r."name"`,
         [userId],
     )) as RoleRecord[];
 }
 
-export async function assignRole(conn: Connection, userId: number, roleId: number, grantedBy: number | null, reason: string | null): Promise<void> {
-    const existing = (await conn.query(`SELECT "userId" FROM ${userRoles} WHERE "userId" = ? AND "roleId" = ?`, [userId, roleId])) as any[];
-    if (existing.length > 0) {
-        await conn.query(
-            `UPDATE ${userRoles} SET "assignmentStatus" = 'ACTIVE', "validFrom" = CURRENT_TIMESTAMP, "validTo" = NULL, "grantedBy" = ?, "reason" = ? WHERE "userId" = ? AND "roleId" = ?`,
-            [grantedBy, reason, userId, roleId] as any[],
-        );
-        return;
-    }
+export async function assignRole(conn: Connection, userId: number, roleId: number, grantedBy: number | null): Promise<void> {
+    await conn.query(`DELETE FROM ${userRoles} WHERE "userId" = ?`, [userId]);
     await conn.query(
-        `INSERT INTO ${userRoles} ("userId", "roleId", "assignmentStatus", "validFrom", "validTo", "grantedBy", "reason", "createdAt") VALUES (?, ?, 'ACTIVE', CURRENT_TIMESTAMP, NULL, ?, ?, CURRENT_TIMESTAMP)`,
-        [userId, roleId, grantedBy, reason] as any[],
+        `INSERT INTO ${userRoles} ("userId", "roleId", "grantedBy", "createdAt") VALUES (?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE))`,
+        [userId, roleId, grantedBy] as any[],
     );
 }
 
@@ -417,15 +552,12 @@ export async function assignUserStation(conn: Connection, userId: number, statio
 }
 
 export async function removeRole(conn: Connection, userId: number, roleId: number): Promise<void> {
-    await conn.query(
-        `UPDATE ${userRoles} SET "assignmentStatus" = 'INACTIVE', "validTo" = CURRENT_TIMESTAMP WHERE "userId" = ? AND "roleId" = ?`,
-        [userId, roleId],
-    );
+    await conn.query(`DELETE FROM ${userRoles} WHERE "userId" = ? AND "roleId" = ?`, [userId, roleId]);
 }
 
 export async function getUserPermissions(conn: Connection, userId: number): Promise<any[]> {
     return (await conn.query(
-        `SELECT DISTINCT p.* FROM ${permissions} p INNER JOIN ${rolePermissions} rp ON rp."permissionCode" = p."permissionCode" INNER JOIN ${userRoles} ur ON ur."roleId" = rp."roleId" INNER JOIN ${roles} r ON r."roleId" = ur."roleId" WHERE ur."userId" = ? AND ur."assignmentStatus" = 'ACTIVE' AND r."status" = 'ACTIVE'`,
+        `SELECT DISTINCT p.* FROM ${permissions} p INNER JOIN ${rolePermissions} rp ON rp."permissionCode" = p."permissionCode" INNER JOIN ${userRoles} ur ON ur."roleId" = rp."roleId" INNER JOIN ${roles} r ON r."roleId" = ur."roleId" WHERE ur."userId" = ? AND r."status" = 'ACTIVE'`,
         [userId],
     )) as any[];
 }
@@ -433,14 +565,14 @@ export async function getUserPermissions(conn: Connection, userId: number): Prom
 export async function createResetOtp(conn: Connection, userId: number, otpHash: string, expiresAtIso: string): Promise<void> {
     await conn.query(`UPDATE ${resetOtps} SET "status" = 'INVALIDATED' WHERE "userId" = ? AND "status" = 'PENDING'`, [userId]);
     await conn.query(
-        `INSERT INTO ${resetOtps} ("userId", "otpHash", "createdAt", "expiresAt", "attemptCount", "status") VALUES (?, ?, CURRENT_TIMESTAMP, ?, 0, 'PENDING')`,
+        `INSERT INTO ${resetOtps} ("userId", "otpHash", "createdAt", "expiresAt", "attemptCount", "status") VALUES (?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 0, 'PENDING')`,
         [userId, otpHash, expiresAtIso] as any[],
     );
 }
 
 export async function getPendingResetOtp(conn: Connection, userId: number): Promise<any | null> {
     const rows = (await conn.query(
-        `SELECT * FROM ${resetOtps} WHERE "userId" = ? AND "status" = 'PENDING' AND "expiresAt" > CURRENT_TIMESTAMP ORDER BY "createdAt" DESC FETCH FIRST 1 ROW ONLY`,
+        `SELECT * FROM ${resetOtps} WHERE "userId" = ? AND "status" = 'PENDING' AND "expiresAt" > (CURRENT_TIMESTAMP - CURRENT_TIMEZONE) ORDER BY "createdAt" DESC FETCH FIRST 1 ROW ONLY`,
         [userId],
     )) as any[];
     return rows[0] ?? null;
@@ -455,7 +587,7 @@ export async function incrementResetOtpAttempts(conn: Connection, resetOtpId: nu
 
 export async function consumeResetOtp(conn: Connection, resetOtpId: number): Promise<void> {
     await conn.query(
-        `UPDATE ${resetOtps} SET "status" = 'CONSUMED', "consumedAt" = CURRENT_TIMESTAMP WHERE "resetOtpId" = ? AND "status" = 'PENDING'`,
+        `UPDATE ${resetOtps} SET "status" = 'CONSUMED', "consumedAt" = (CURRENT_TIMESTAMP - CURRENT_TIMEZONE) WHERE "resetOtpId" = ? AND "status" = 'PENDING'`,
         [resetOtpId],
     );
 }

@@ -1,10 +1,6 @@
 import PropTypes from 'prop-types';
-import { jwtDecode } from "jwt-decode";
-import { createContext, useEffect, useReducer, useCallback } from 'react';
-// utils
-import axios from '../utils/axios';
-//
-import { isValidToken, setSession } from './utils';
+import { createContext, useEffect, useReducer } from 'react';
+import axios, { SESSION_EXPIRED_EVENT } from '../utils/axios';
 
 // ----------------------------------------------------------------------
 
@@ -63,70 +59,56 @@ AuthProvider.propTypes = {
   children: PropTypes.node,
 };
 
+const getSessionUser = async (signal) => {
+  const { data } = await axios.get('/authorization/roles/summary', { signal });
+  const user = data?.data ?? data;
+  if (data?.success === false || user?.userId == null) {
+    throw new Error('Unable to verify the signed-in session.');
+  }
+  return user;
+};
+
 export function AuthProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState);
 
-  const initialize = useCallback(async () => {
-    try {
-      const accessToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : '';
-      let user = null;
-      if (accessToken && isValidToken(accessToken)) {
-        setSession(accessToken);
-        axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
-        try {
-          user = jwtDecode(accessToken);
-          console.log(user);
-          // You can now access properties like decoded.foo, decoded.exp, etc.
-
-        } catch (error) {
-          console.error("Failed to decode token:", error.message);
-          // Handles cases where the token is invalid or malformed
-        }
-
-        dispatch({
-          type: 'INITIAL',
-          payload: {
-            isAuthenticated: true,
-            user,
-          },
-        });
-      } else {
-        dispatch({
-          type: 'INITIAL',
-          payload: {
-            isAuthenticated: false,
-            user: null,
-          },
-        });
-      }
-    } catch (error) {
-      console.error(error);
-      dispatch({
-        type: 'INITIAL',
-        payload: {
-          isAuthenticated: false,
-          user: null,
-        },
-      });
-    }
-  }, []);
-
   useEffect(() => {
-    initialize();
-  }, [initialize]);
+    const controller = new AbortController();
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    const expireSession = () => dispatch({ type: 'LOGOUT' });
+    window.addEventListener(SESSION_EXPIRED_EVENT, expireSession);
+    getSessionUser(controller.signal).then(
+      (user) => {
+        if (controller.signal.aborted) return;
+        dispatch({
+          type: 'INITIAL',
+          payload: { isAuthenticated: true, user },
+        });
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        dispatch({
+          type: 'INITIAL',
+          payload: { isAuthenticated: false, user: null },
+        });
+      },
+    );
+    return () => {
+      controller.abort();
+      window.removeEventListener(SESSION_EXPIRED_EVENT, expireSession);
+    };
+  }, []);
 
   // LOGIN
   const login = async (identifier, password) => {
-    const response = await axios.post('/authorization/login', {
+    const { data } = await axios.post('/authorization/login', {
       identifier,
       password,
     });
-    const loginData = response.data.data;
-    const { accessToken, refreshToken } = loginData.tokenPair ?? loginData;
-    const user = loginData.user ?? jwtDecode(accessToken);
-
-    setSession(accessToken, refreshToken);
-    axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
+    if (data?.success !== true || data.data?.authenticated !== true) {
+      throw new Error(data?.message || 'Unable to sign in.');
+    }
+    const user = await getSessionUser();
     dispatch({
       type: 'LOGIN',
       payload: {
@@ -138,15 +120,13 @@ export function AuthProvider({ children }) {
 
   // REGISTER
   const register = async (email, password, firstName, lastName) => {
-    const response = await axios.post('/api/account/register', {
+    await axios.post('/api/account/register', {
       email,
       password,
       firstName,
       lastName,
     });
-    const { accessToken, user } = response.data;
-
-    localStorage.setItem('accessToken', accessToken);
+    const user = await getSessionUser();
 
     dispatch({
       type: 'REGISTER',
@@ -158,7 +138,8 @@ export function AuthProvider({ children }) {
 
   // LOGOUT
   const logout = async () => {
-    setSession(null);
+    const { data } = await axios.post('/authorization/logout');
+    if (data?.success === false) throw new Error(data.message || 'Unable to sign out.');
     dispatch({
       type: 'LOGOUT',
     });

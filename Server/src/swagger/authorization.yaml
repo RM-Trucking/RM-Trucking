@@ -531,13 +531,14 @@ paths:
     post:
       tags:
         - Authorization
-      summary: Request password reset email
+      summary: Request a password reset OTP
+      description: Identifies the account by its unique loginUserName and sends the OTP to the email address stored on that account.
       requestBody:
         required: true
         content:
           application/json:
             example:
-              email: john.doe@warehouse.local
+              loginUserName: john.doe
       responses:
         "200":
           description: Reset email sent
@@ -545,31 +546,45 @@ paths:
     post:
       tags:
         - Authorization
-      summary: Validate a reset token
+      summary: Validate a password reset OTP
+      description: On success, returns a 5-minute resetToken to authorize one password reset.
       requestBody:
         required: true
         content:
           application/json:
             example:
-              token: eyJhbGciOiJIUzI1NiJ9...
+              loginUserName: john.doe
+              otp: "123456"
       responses:
         "200":
-          description: Token valid
+          description: OTP valid; short-lived reset token returned
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  valid: true
+                  resetToken: eyJhbGciOi...
+        "400":
+          description: Invalid or expired OTP
   /api/authorization/reset-password:
     post:
       tags:
         - Authorization
-      summary: Reset a password using a valid token
+      summary: Reset a password using a verified reset token
       requestBody:
         required: true
         content:
           application/json:
             example:
-              token: eyJhbGciOiJIUzI1NiJ9...
+              resetToken: eyJhbGciOi...
               newPassword: NewSecurePass456
+              confirmPassword: NewSecurePass456
       responses:
         "200":
           description: Password reset successful
+        "400":
+          description: Invalid reset token or passwords do not match
 components:
   securitySchemes:
     bearerAuth:

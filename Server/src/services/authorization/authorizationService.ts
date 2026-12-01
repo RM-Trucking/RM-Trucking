@@ -5,6 +5,7 @@ import { Permission, PermissionApplicationCode, Role, User } from '../../entitie
 import { AuthorizationRoleKind, AuthorizationStatus } from '../../entities/authorization/User';
 import { createPasswordHash, verifyStoredPassword } from '../../utils/password';
 import { sendEmail, sendPasswordResetOtpEmail } from '../../utils/emailService';
+import { formatDateForDB2 } from '../../utils/dateFormater';
 import * as authorizationRepository from '../../database/authorization/authorizationRepository';
 
 export interface LoginRequest {
@@ -91,6 +92,7 @@ const REFRESH_TOKEN_TTL = '30d';
 const RESET_OTP_SECRET = process.env.RESET_OTP_SECRET || process.env.JWT_SECRET || '';
 const RESET_OTP_TTL_MINUTES = Number(process.env.RESET_OTP_TTL_MINUTES || 10);
 const RESET_OTP_MAX_ATTEMPTS = Number(process.env.RESET_OTP_MAX_ATTEMPTS || 5);
+const RESET_PASSWORD_TOKEN_TTL = '5m';
 
 export function getRoleIdsForUser(user: User, roles: Role[]): number[] {
     return roles.filter((role) => role.roleKind === user.userType).map((role) => role.roleId);
@@ -651,21 +653,21 @@ function createOtpHash(userId: number, otp: string): string {
     return createHmac('sha256', RESET_OTP_SECRET).update(`${userId}:${otp}`).digest('hex');
 }
 
-export async function sendResetLink(conn: Connection, email: string): Promise<{ message: string }> {
-    const message = 'If an active account matches that email, a password reset code will be sent.';
-    const user = await authorizationRepository.getUserByEmail(conn, email);
+export async function sendResetLink(conn: Connection, loginUserName: string): Promise<{ message: string }> {
+    const message = 'If an active account matches that login username, a password reset code will be sent.';
+    const user = await authorizationRepository.getUserByLoginName(conn, loginUserName.trim());
     if (!user || user.activeStatus !== 'Y') return { message };
 
     const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
-    const expiresAt = new Date(Date.now() + RESET_OTP_TTL_MINUTES * 60_000).toISOString();
+    const expiresAt = formatDateForDB2(new Date(Date.now() + RESET_OTP_TTL_MINUTES * 60_000));
     await authorizationRepository.createResetOtp(conn, user.userId, createOtpHash(user.userId, otp), expiresAt);
     await sendPasswordResetOtpEmail(user.email, otp, RESET_OTP_TTL_MINUTES);
     return { message };
 }
 
-export async function validateResetOtp(conn: Connection, email: string, otp: string): Promise<{ valid: true }> {
+export async function validateResetOtp(conn: Connection, loginUserName: string, otp: string): Promise<{ valid: true; resetToken: string }> {
     if (!/^\d{6}$/.test(otp)) throw new Error('Invalid or expired reset code');
-    const user = await authorizationRepository.getUserByEmail(conn, email);
+    const user = await authorizationRepository.getUserByLoginName(conn, loginUserName.trim());
     if (!user || user.activeStatus !== 'Y') throw new Error('Invalid or expired reset code');
     const challenge = await authorizationRepository.getPendingResetOtp(conn, user.userId);
     if (!challenge || Number(challenge.attemptCount ?? challenge.ATTEMPTCOUNT) >= RESET_OTP_MAX_ATTEMPTS) {
@@ -678,28 +680,45 @@ export async function validateResetOtp(conn: Connection, email: string, otp: str
         await authorizationRepository.incrementResetOtpAttempts(conn, Number(challenge.resetOtpId ?? challenge.RESETOTPID), RESET_OTP_MAX_ATTEMPTS);
         throw new Error('Invalid or expired reset code');
     }
-    return { valid: true };
+    const resetOtpId = Number(challenge.resetOtpId ?? challenge.RESETOTPID);
+    const resetToken = jwt.sign(
+        { userId: user.userId, resetOtpId, type: 'password-reset' },
+        RESET_OTP_SECRET,
+        { expiresIn: RESET_PASSWORD_TOKEN_TTL },
+    );
+    return { valid: true, resetToken };
 }
 
-export async function resetPassword(conn: Connection, email: string, otp: string, newPassword: string): Promise<void> {
+export async function resetPassword(
+    conn: Connection,
+    resetToken: string,
+    newPassword: string,
+    confirmPassword: string,
+): Promise<void> {
     if (!newPassword || newPassword.length < 8) throw new Error('Password must be at least 8 characters long');
-    if (!/^\d{6}$/.test(otp)) throw new Error('Invalid or expired reset code');
-    const user = await authorizationRepository.getUserByEmail(conn, email);
-    if (!user || user.activeStatus !== 'Y') throw new Error('Invalid or expired reset code');
-    const challenge = await authorizationRepository.getPendingResetOtp(conn, user.userId);
-    if (!challenge || Number(challenge.attemptCount ?? challenge.ATTEMPTCOUNT) >= RESET_OTP_MAX_ATTEMPTS) throw new Error('Invalid or expired reset code');
-    const expected = String(challenge.otpHash ?? challenge.OTPHASH);
-    const provided = createOtpHash(user.userId, otp);
-    const matches = expected.length === provided.length && timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
-    if (!matches) {
-        await authorizationRepository.incrementResetOtpAttempts(conn, Number(challenge.resetOtpId ?? challenge.RESETOTPID), RESET_OTP_MAX_ATTEMPTS);
-        throw new Error('Invalid or expired reset code');
+    if (newPassword !== confirmPassword) throw new Error('New password and confirmation do not match');
+
+    let payload: { userId: number; resetOtpId: number; type: string };
+    try {
+        payload = jwt.verify(resetToken, RESET_OTP_SECRET) as { userId: number; resetOtpId: number; type: string };
+    } catch {
+        throw new Error('Invalid or expired password reset token');
+    }
+    if (payload.type !== 'password-reset' || !Number.isSafeInteger(payload.userId) || !Number.isSafeInteger(payload.resetOtpId)) {
+        throw new Error('Invalid or expired password reset token');
+    }
+    const user = await authorizationRepository.getUserById(conn, payload.userId);
+    if (!user || user.activeStatus !== 'Y') throw new Error('Invalid or expired password reset token');
+    const challenge = await authorizationRepository.getPendingResetOtpById(conn, user.userId, payload.resetOtpId);
+    if (!challenge || Number(challenge.attemptCount ?? challenge.ATTEMPTCOUNT) >= RESET_OTP_MAX_ATTEMPTS) {
+        throw new Error('Invalid or expired password reset token');
     }
 
     await conn.beginTransaction();
     try {
+        const consumed = await authorizationRepository.consumeResetOtp(conn, payload.resetOtpId);
+        if (!consumed) throw new Error('Password reset token has already been used');
         await authorizationRepository.updatePassword(conn, user.userId, createPasswordHash(newPassword));
-        await authorizationRepository.consumeResetOtp(conn, Number(challenge.resetOtpId ?? challenge.RESETOTPID));
         await conn.commit();
     } catch (error) {
         await conn.rollback();

@@ -582,6 +582,14 @@ export async function getPendingResetOtp(conn: Connection, userId: number): Prom
     return rows[0] ?? null;
 }
 
+export async function getPendingResetOtpById(conn: Connection, userId: number, resetOtpId: number): Promise<any | null> {
+    const rows = (await conn.query(
+        `SELECT * FROM ${resetOtps} WHERE "userId" = ? AND "resetOtpId" = ? AND "status" = 'PENDING' AND "expiresAt" > (CURRENT_TIMESTAMP - CURRENT_TIMEZONE) FETCH FIRST 1 ROW ONLY`,
+        [userId, resetOtpId],
+    )) as any[];
+    return rows[0] ?? null;
+}
+
 export async function incrementResetOtpAttempts(conn: Connection, resetOtpId: number, maxAttempts: number): Promise<void> {
     await conn.query(
         `UPDATE ${resetOtps} SET "attemptCount" = "attemptCount" + 1, "status" = CASE WHEN "attemptCount" + 1 >= ? THEN 'LOCKED' ELSE "status" END WHERE "resetOtpId" = ?`,
@@ -589,11 +597,12 @@ export async function incrementResetOtpAttempts(conn: Connection, resetOtpId: nu
     );
 }
 
-export async function consumeResetOtp(conn: Connection, resetOtpId: number): Promise<void> {
-    await conn.query(
+export async function consumeResetOtp(conn: Connection, resetOtpId: number): Promise<boolean> {
+    const result = await conn.query(
         `UPDATE ${resetOtps} SET "status" = 'CONSUMED', "consumedAt" = (CURRENT_TIMESTAMP - CURRENT_TIMEZONE) WHERE "resetOtpId" = ? AND "status" = 'PENDING'`,
         [resetOtpId],
     );
+    return Number((result as any).count ?? 0) === 1;
 }
 
 export async function updatePassword(conn: Connection, userId: number, passwordHash: string): Promise<void> {

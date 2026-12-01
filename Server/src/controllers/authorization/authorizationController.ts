@@ -293,16 +293,17 @@ export async function refreshToken(req: Request, res: Response, conn: Connection
 
 export async function forgotPassword(req: Request, res: Response, conn: Connection): Promise<void> {
     try {
-        const result = await authorizationService.sendResetLink(conn, req.body.email);
+        const result = await authorizationService.sendResetLink(conn, req.body.loginUserName);
         res.status(200).json({ success: true, data: result });
     } catch (error) {
+        console.error('Error sending password reset link:', error);
         res.status(400).json({ success: false, message: (error as Error).message });
     }
 }
 
 export async function validateResetToken(req: Request, res: Response, conn: Connection): Promise<void> {
     try {
-        const result = await authorizationService.validateResetOtp(conn, req.body.email, req.body.otp);
+        const result = await authorizationService.validateResetOtp(conn, req.body.loginUserName, req.body.otp);
         res.status(200).json({ success: true, data: result });
     } catch (error) {
         res.status(400).json({ success: false, message: (error as Error).message });
@@ -311,7 +312,7 @@ export async function validateResetToken(req: Request, res: Response, conn: Conn
 
 export async function resetPassword(req: Request, res: Response, conn: Connection): Promise<void> {
     try {
-        await authorizationService.resetPassword(conn, req.body.email, req.body.otp, req.body.newPassword);
+        await authorizationService.resetPassword(conn, req.body.resetToken, req.body.newPassword, req.body.confirmPassword);
         res.status(200).json({ success: true, data: { message: 'Password reset successful' } });
     } catch (error) {
         res.status(400).json({ success: false, message: (error as Error).message });

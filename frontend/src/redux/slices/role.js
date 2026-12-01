@@ -33,6 +33,27 @@ export const getRoleDetails = createAsyncThunk('role/getRoleDetails', async (rol
   } catch (error) { return rejectWithValue(errorMessage(error)); }
 });
 
+export const getRoleUsers = createAsyncThunk('role/getRoleUsers', async ({ roleId, page, pageSize }, { signal, rejectWithValue }) => {
+  try {
+    const { data } = await axios.get(`/authorization/roles/${encodeURIComponent(roleId)}/users`, {
+      params: { page, pageSize },
+      signal,
+    });
+    if (data?.success === false || !Array.isArray(data?.users) || !Number.isSafeInteger(data?.pagination?.totalCount)) {
+      throw new Error(data?.message || 'Unable to load assigned users.');
+    }
+    return {
+      rows: data.users.map(({ userId, userName, email }, index) => ({
+        id: userId,
+        serialNumber: String((page - 1) * pageSize + index + 1).padStart(2, '0'),
+        name: userName,
+        email: email ?? '',
+      })),
+      totalCount: data.pagination.totalCount,
+    };
+  } catch (error) { return rejectWithValue(errorMessage(error)); }
+});
+
 export const getPermissionCatalog = createAsyncThunk('role/getPermissionCatalog', async (roleKind, { rejectWithValue }) => {
   try {
     const { data } = await axios.get('/authorization/permissions/catalog', { params: { roleKind } });

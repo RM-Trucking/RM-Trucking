@@ -15,7 +15,6 @@ import {
   InputLabel,
   InputAdornment,
   ListItemText,
-  Menu,
   MenuItem,
   Select,
   Stack,
@@ -28,7 +27,7 @@ import {
 import { DataGrid } from '@mui/x-data-grid';
 import { useDispatch, useSelector } from 'react-redux';
 import AddIcon from '@mui/icons-material/Add';
-import FilterListIcon from '@mui/icons-material/FilterList';
+import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/Search';
 import ToggleOffIcon from '@mui/icons-material/ToggleOff';
 import ToggleOnIcon from '@mui/icons-material/ToggleOn';
@@ -40,9 +39,6 @@ import { createUser, getCustomerOptions, getStationOptions, getUserDetails, getU
 
 const existingRolesValue = 'existing-roles';
 const allStationsValue = 'all-stations';
-const customerNames = ['Ventana Customer', 'Acme Distribution', 'Northstar Logistics', 'Pioneer Supply'];
-const customerRoles = ['Ventana Customer', 'Account Admin', 'Shipping User', 'Billing Contact'];
-const stationOptions = ['Station 1', 'Station 2', 'Station 3'];
 
 export default function UserMaintenance() {
   const dispatch = useDispatch();
@@ -59,8 +55,8 @@ export default function UserMaintenance() {
   const { rows, totalCount, loading, error } = employeeTab ? employeePage : customerPage;
   const { options: authorityRoleOptions, loading: authorityRolesLoading, error: authorityRolesError } = useSelector((state) => selectAuthorityRoles(state, roleKind));
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [filterAnchor, setFilterAnchor] = useState(null);
+  const [submittedSearch, setSubmittedSearch] = useState('');
+  const showClearSearch = Boolean(submittedSearch) && search.trim() === submittedSearch;
   const [employeePagination, setEmployeePagination] = useState({ page: 0, pageSize: 20 });
   const [customerPagination, setCustomerPagination] = useState({ page: 0, pageSize: 20 });
   const [userRefresh, setUserRefresh] = useState(0);
@@ -72,16 +68,25 @@ export default function UserMaintenance() {
   const statusRequestRef = useRef(false);
   const paginationModel = employeeTab ? employeePagination : customerPagination;
   const setPaginationModel = employeeTab ? setEmployeePagination : setCustomerPagination;
+  const submitUserSearch = (event) => {
+    event.preventDefault();
+    setSubmittedSearch(search.trim());
+    setPaginationModel((model) => ({ ...model, page: 0 }));
+  };
+  const clearUserSearch = () => {
+    setSearch('');
+    setSubmittedSearch('');
+    setPaginationModel((model) => ({ ...model, page: 0 }));
+  };
   useEffect(() => {
     const request = dispatch(getUsers({
       userType: roleKind,
       page: paginationModel.page + 1,
       pageSize: paginationModel.pageSize,
-      search: search.trim() || undefined,
-      activeStatus: { Active: 'Y', Inactive: 'N' }[statusFilter],
+      search: submittedSearch || undefined,
     }));
     return () => request.abort();
-  }, [dispatch, roleKind, paginationModel, userRefresh, search, statusFilter]);
+  }, [dispatch, roleKind, paginationModel, userRefresh, submittedSearch]);
   const gridContainerRef = useRef(null);
   const [gridHeight, setGridHeight] = useState(0);
   useEffect(() => {
@@ -106,26 +111,34 @@ export default function UserMaintenance() {
   const creatingUser = !editingRow && !viewingUser;
   const creatingEmployee = employeeTab && creatingUser;
   const creatingCustomer = !employeeTab && creatingUser;
+  const editingCustomer = !employeeTab && Boolean(editingRow);
+  const choosingCustomerStations = creatingCustomer || editingCustomer;
   const editingEmployee = employeeTab && Boolean(editingRow);
-  const usesApiRoles = creatingUser || editingEmployee;
+  const usesApiRoles = !viewingUser;
   const formDisabled = savingUser || viewingUser;
-  const customerOptionStatus = creatingCustomer && (
+  const customerOptionStatus = choosingCustomerStations && (
     customerOptionsLoading ? 'Loading customers…' : customerOptionsError || (customerOptions.length === 0 ? 'No customers available.' : '')
   );
-  const stationOptionStatus = creatingCustomer && (
+  const stationOptionStatus = choosingCustomerStations && (
     !formValues.customerId ? 'Select a customer first.'
       : stationOptionsLoading ? 'Loading stations…'
       : stationOptionsError || (customerStations.length === 0 ? 'No stations available.' : '')
   );
-  const availableStations = creatingCustomer
+  const availableStations = choosingCustomerStations
     ? (formValues.customerId ? customerStations : [])
-    : (viewingUser ? formValues.stationList ?? [] : stationOptions).map((stationName) => ({ stationId: stationName, stationName }));
-  const selectedStations = (creatingCustomer ? formValues.stationIds : formValues.stationList) || [];
-  const customerStationIds = creatingCustomer ? availableStations.map(({ stationId }) => String(stationId)) : [];
+    : (formValues.stationList ?? []).map((stationName) => ({ stationId: stationName, stationName }));
+  const customerStationIds = choosingCustomerStations ? availableStations.map(({ stationId }) => String(stationId)) : [];
+  const selectedStations = choosingCustomerStations
+    ? (formValues.stationIds ?? []).filter((id) => customerStationIds.includes(id))
+    : formValues.stationList ?? [];
   const allStationsSelected = customerStationIds.length > 0 && customerStationIds.every((id) => selectedStations.includes(id));
+  const availableCustomers = editingCustomer && editingRow.customerId != null
+    && !customerOptions.some(({ customerId }) => String(customerId) === String(editingRow.customerId))
+    ? [...customerOptions, { customerId: editingRow.customerId, customerName: editingRow.customerName ?? editingRow.name }]
+    : customerOptions;
   const apiRoleOptions = authorityRoleOptions.filter(({ id }) => Number.isSafeInteger(Number(id)) && Number(id) > 0);
   const existingRoleIds = editingRow?.roleIds ?? [];
-  if (editingEmployee && (existingRoleIds.length !== 1 || !apiRoleOptions.some(({ id }) => Number(id) === existingRoleIds[0]))) {
+  if (editingRow && (existingRoleIds.length !== 1 || !apiRoleOptions.some(({ id }) => Number(id) === existingRoleIds[0]))) {
     apiRoleOptions.unshift({
       id: existingRoleIds.length === 1 ? existingRoleIds[0] : existingRolesValue,
       role: editingRow.role || 'No role assigned',
@@ -133,7 +146,7 @@ export default function UserMaintenance() {
   }
   const roleOptions = usesApiRoles
     ? apiRoleOptions
-    : [...new Set([...(viewingUser ? [] : customerRoles), formValues.role].filter(Boolean))].map((role) => ({ id: role, role }));
+    : [formValues.role].filter(Boolean).map((role) => ({ id: role, role }));
   const selectedRole = roleOptions.find(({ id }) => String(id) === formValues.role);
   const roleOptionStatus = usesApiRoles && (
     authorityRolesLoading ? 'Loading roles…' : authorityRolesError || (roleOptions.length === 0 ? 'No roles available.' : '')
@@ -152,7 +165,11 @@ export default function UserMaintenance() {
   };
 
   const openEditForm = (row) => {
-    if (employeeTab) dispatch(getAuthorityRoleOptions(roleKind));
+    dispatch(getAuthorityRoleOptions(roleKind));
+    if (!employeeTab) {
+      dispatch(getCustomerOptions());
+      if (row.customerId != null) dispatch(getStationOptions(String(row.customerId)));
+    }
     setEditingRow(row);
     setViewingUser(false);
     setFormValues(activeTab === 0
@@ -163,12 +180,13 @@ export default function UserMaintenance() {
           role: row.roleIds?.length === 1 ? String(row.roleIds[0]) : existingRolesValue,
         }
       : {
-          name: row.name,
+          name: row.customerName ?? row.name,
           companyName: row.companyName || '',
-          stationList: row.stationList || [],
+          customerId: row.customerId == null ? '' : String(row.customerId),
+          stationIds: row.stations?.map(({ stationId }) => String(stationId)) ?? [],
           loginName: row.loginName,
           email: row.email || '',
-          role: row.role,
+          role: row.roleIds?.length === 1 ? String(row.roleIds[0]) : existingRolesValue,
         });
     setFormError('');
     setFormOpen(true);
@@ -214,41 +232,35 @@ export default function UserMaintenance() {
   const saveUser = async (event) => {
     event.preventDefault();
     if (viewingUser || savingUserRef.current) return;
-    if (creatingCustomer && (customerOptionStatus || stationOptionStatus || roleOptionStatus || !selectedRole || selectedStations.length === 0)) return;
-    if (creatingUser || editingEmployee) {
-      if (roleOptionStatus || !selectedRole) return;
-
-      savingUserRef.current = true;
-      setSavingUser(true);
-      setFormError('');
-      try {
-        const user = {
-          userName: formValues.name.trim(),
-          email: formValues.email.trim(),
-          userType: roleKind,
-          roleIds: selectedRole.id === existingRolesValue ? existingRoleIds : [Number(selectedRole.id)],
-        };
-        await dispatch(editingEmployee ? updateUser(editingRow.id, user) : createUser({
-          ...user,
-          loginUserName: formValues.loginName.trim(),
-          ...(creatingCustomer && {
-            customerId: Number(formValues.customerId),
-            stationIds: selectedStations.map(Number),
-          }),
-        }));
-        setUserRefresh((count) => count + 1);
-        setFormOpen(false);
-      } catch (error) {
-        setFormError(error?.message || (editingEmployee ? 'Unable to update user.' : 'Unable to create user.'));
-      } finally {
-        savingUserRef.current = false;
-        setSavingUser(false);
-      }
-      return;
-    }
-    dispatch(updateUserRow({ userType: roleKind, changes: { id: editingRow.id, ...formValues } }));
+    if (choosingCustomerStations && (customerOptionStatus || stationOptionStatus || selectedStations.length === 0)) return;
+    if (roleOptionStatus || !selectedRole) return;
+    savingUserRef.current = true;
+    setSavingUser(true);
     setFormError('');
-    setFormOpen(false);
+    try {
+      const user = {
+        userName: (editingCustomer ? editingRow.name : formValues.name).trim(),
+        email: formValues.email.trim(),
+        userType: roleKind,
+        roleIds: selectedRole.id === existingRolesValue ? existingRoleIds : [Number(selectedRole.id)],
+        ...(choosingCustomerStations && {
+          customerId: Number(formValues.customerId),
+          stationIds: selectedStations.map(Number),
+          companyName: formValues.companyName.trim(),
+        }),
+      };
+      await dispatch(editingRow ? updateUser(editingRow.id, user) : createUser({
+        ...user,
+        loginUserName: formValues.loginName.trim(),
+      }));
+      setUserRefresh((count) => count + 1);
+      setFormOpen(false);
+    } catch (error) {
+      setFormError(error?.message || (editingRow ? 'Unable to update user.' : 'Unable to create user.'));
+    } finally {
+      savingUserRef.current = false;
+      setSavingUser(false);
+    }
   };
 
   const confirmStatusChange = async () => {
@@ -375,6 +387,8 @@ export default function UserMaintenance() {
           value={activeTab}
           onChange={(_, value) => {
             setActiveTab(value);
+            setSearch('');
+            setSubmittedSearch('');
             (value === 0 ? setEmployeePagination : setCustomerPagination)((model) => ({ ...model, page: 0 }));
           }}
           aria-label="User type"
@@ -384,41 +398,30 @@ export default function UserMaintenance() {
           <Tab label={`Customer (${userCounts.CUSTOMER ?? customerPage.totalCount})`} />
         </Tabs>
 
-        <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={0.5} sx={{ pb: { xs: 1, sm: 0 }, width: { xs: '100%', sm: 'auto' }, minWidth: 0 }}>
+        <Stack component="form" onSubmit={submitUserSearch} direction="row" justifyContent="flex-end" alignItems="center" sx={{ pb: { xs: 1, sm: 0 }, width: { xs: '100%', sm: 'auto' }, minWidth: 0 }}>
           <TextField
             size="small"
             value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPaginationModel((model) => ({ ...model, page: 0 }));
-            }}
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="Search"
             aria-label="Search users"
             InputProps={{
-              endAdornment: <InputAdornment position="end"><SearchIcon sx={{ color: '#888', fontSize: 17 }} /></InputAdornment>,
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    type={showClearSearch ? 'button' : 'submit'}
+                    size="small"
+                    aria-label={showClearSearch ? 'Clear user search' : 'Submit user search'}
+                    onClick={showClearSearch ? clearUserSearch : undefined}
+                    edge="end"
+                  >
+                    {showClearSearch ? <CloseIcon sx={{ fontSize: 17 }} /> : <SearchIcon sx={{ fontSize: 17 }} />}
+                  </IconButton>
+                </InputAdornment>
+              ),
             }}
-            sx={{ width: { xs: 'auto', sm: 165 }, flex: { xs: 1, sm: 'unset' }, minWidth: 0, '& .MuiInputBase-root': { height: 30, fontSize: 11 } }}
+            sx={{ width: { xs: '100%', sm: 250 }, minWidth: 0, '& .MuiInputBase-root': { height: 36, fontSize: 14 } }}
           />
-          <Tooltip title="Filter by status">
-            <IconButton size="small" aria-label="Filter by status" onClick={(event) => setFilterAnchor(event.currentTarget)}>
-              <FilterListIcon sx={{ fontSize: 18 }} />
-            </IconButton>
-          </Tooltip>
-          <Menu anchorEl={filterAnchor} open={Boolean(filterAnchor)} onClose={() => setFilterAnchor(null)}>
-            {['All', 'Active', 'Inactive'].map((status) => (
-              <MenuItem
-                key={status}
-                selected={statusFilter === status}
-                onClick={() => {
-                  setStatusFilter(status);
-                  setFilterAnchor(null);
-                  setPaginationModel((model) => ({ ...model, page: 0 }));
-                }}
-              >
-                {status}
-              </MenuItem>
-            ))}
-          </Menu>
         </Stack>
       </Stack>
 
@@ -635,30 +638,28 @@ export default function UserMaintenance() {
                       variant="standard"
                       size="small"
                       disabled={formDisabled || Boolean(customerOptionStatus)}
-                      error={creatingCustomer && Boolean(customerOptionsError)}
+                      error={choosingCustomerStations && Boolean(customerOptionsError)}
                     >
                       <InputLabel sx={{ fontSize: 14 }}>Customer Name</InputLabel>
                       <Select
-                        value={creatingCustomer ? formValues.customerId : formValues.name}
+                        value={choosingCustomerStations ? formValues.customerId : formValues.name}
                         onChange={(event) => {
                           const value = event.target.value;
-                          if (creatingCustomer) {
-                            const customer = customerOptions.find(({ customerId }) => String(customerId) === value);
+                          if (choosingCustomerStations) {
+                            const customer = availableCustomers.find(({ customerId }) => String(customerId) === value);
                             if (customer) {
                               dispatch(getStationOptions(value));
                               setFormValues({ ...formValues, customerId: value, name: customer.customerName, stationIds: [] });
                             }
-                          } else {
-                            setFormValues({ ...formValues, name: value });
                           }
                         }}
                         sx={{ fontSize: 16, minHeight: 36 }}
                       >
-                        {creatingCustomer
-                          ? customerOptions.map(({ customerId, customerName }) => (
+                        {choosingCustomerStations
+                          ? availableCustomers.map(({ customerId, customerName }) => (
                               <MenuItem key={customerId} value={String(customerId)}>{customerName}</MenuItem>
                             ))
-                          : [...new Set([...customerNames, formValues.name].filter(Boolean))].map((name) => (
+                          : [formValues.name].filter(Boolean).map((name) => (
                               <MenuItem key={name} value={name}>{name}</MenuItem>
                             ))}
                       </Select>
@@ -669,16 +670,16 @@ export default function UserMaintenance() {
                       variant="standard"
                       size="small"
                       disabled={formDisabled || Boolean(stationOptionStatus)}
-                      error={creatingCustomer && Boolean(formValues.customerId && stationOptionsError)}
+                      error={choosingCustomerStations && Boolean(formValues.customerId && stationOptionsError)}
                     >
                       <InputLabel sx={{ fontSize: 14 }}>Station List</InputLabel>
                       <Select
                         multiple
                         value={selectedStations}
                         onChange={(event) => {
-                          const field = creatingCustomer ? 'stationIds' : 'stationList';
+                          const field = choosingCustomerStations ? 'stationIds' : 'stationList';
                           const selected = event.target.value;
-                          const nextStations = creatingCustomer && selected.includes(allStationsValue)
+                          const nextStations = choosingCustomerStations && selected.includes(allStationsValue)
                             ? (allStationsSelected ? [] : customerStationIds)
                             : selected;
                           setFormValues({ ...formValues, [field]: nextStations });
@@ -689,7 +690,7 @@ export default function UserMaintenance() {
                           .join(', ')}
                         sx={{ fontSize: 16, minHeight: 36 }}
                       >
-                        {creatingCustomer && !stationOptionStatus && customerStationIds.length > 0 && (
+                        {choosingCustomerStations && !stationOptionStatus && customerStationIds.length > 0 && (
                           <MenuItem value={allStationsValue} dense>
                             <Checkbox
                               size="small"
@@ -727,7 +728,7 @@ export default function UserMaintenance() {
                     <TextField
                       label="Customer Username"
                       required
-                      disabled={formDisabled}
+                      disabled={formDisabled || editingCustomer}
                       variant="standard"
                       size="small"
                       value={formValues.loginName}
@@ -740,7 +741,7 @@ export default function UserMaintenance() {
                       variant="standard"
                       size="small"
                       disabled={formDisabled || Boolean(roleOptionStatus)}
-                      error={creatingCustomer && Boolean(authorityRolesError)}
+                      error={usesApiRoles && Boolean(authorityRolesError)}
                     >
                       <InputLabel sx={{ fontSize: 14 }}>Role</InputLabel>
                       <Select

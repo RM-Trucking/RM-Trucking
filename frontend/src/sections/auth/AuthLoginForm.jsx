@@ -1,6 +1,7 @@
 import { useForm } from "react-hook-form";
 import { alpha } from '@mui/material/styles';
 import {
+  Alert,
   Box,
   TextField,
   Button,
@@ -16,7 +17,8 @@ export default function AuthLoginForm() {
   const {
     register,
     handleSubmit,
-    formState: { errors }
+    setError,
+    formState: { errors, isSubmitting }
   } = useForm({
     defaultValues: { email: 'ADMIN', password: 'Admin@123' },
   });
@@ -27,7 +29,7 @@ export default function AuthLoginForm() {
         await login(data.email, data.password);
       }
     } catch (error) {
-      console.error(error);
+      setError('root.login', { message: error?.message || error?.error || 'Unable to sign in.' });
     }
   };
  
@@ -55,6 +57,7 @@ export default function AuthLoginForm() {
         </Typography>
  
         <form onSubmit={handleSubmit(submitForm)}>
+          {errors.root?.login && <Alert severity="error">{errors.root.login.message}</Alert>}
           {/* Email */}
           <TextField
             label="Email"
@@ -84,6 +87,7 @@ export default function AuthLoginForm() {
  
           <Button
             type="submit"
+            disabled={isSubmitting}
             variant="contained"
             fullWidth
             sx={{ mt: 2, py: 1.2, bgcolor : '#A22' }}

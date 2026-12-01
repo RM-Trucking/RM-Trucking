@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Iconify from '../../../components/iconify';
-import { Stack, Typography, MenuItem } from "@mui/material";
+import { Alert, Snackbar, Stack, Typography, MenuItem } from "@mui/material";
 import { useDispatch, useSelector } from '../../../redux/store';
 
 import MenuPopover from '../../../components/menu-popover';
@@ -19,6 +19,7 @@ export default function UserAccount() {
     const dispatch = useDispatch();
     const [openPopover, setOpenPopover] = useState(false);
     const [anchorEl, setAnchorEl] = useState(null);
+    const [logoutError, setLogoutError] = useState('');
 
     const handleUserMenu = (event) => {
         setOpenPopover(true);
@@ -30,8 +31,13 @@ export default function UserAccount() {
     };
     const handleClickedItem = async (event) => {
         if (event?.target?.id === 'logout') {
-            await logout();
-            navigate(PATH_AUTH.login, { replace: true });
+            try {
+                setLogoutError('');
+                await logout();
+                navigate(PATH_AUTH.login, { replace: true });
+            } catch (error) {
+                setLogoutError(error?.message || error?.error || 'Unable to sign out.');
+            }
         }
         setOpenPopover(false);
         setAnchorEl(null);
@@ -60,6 +66,9 @@ export default function UserAccount() {
                     </MenuItem>
                 </Stack>
             </MenuPopover>
+            <Snackbar open={Boolean(logoutError)} autoHideDuration={5000} onClose={() => setLogoutError('')}>
+                <Alert severity="error" onClose={() => setLogoutError('')}>{logoutError}</Alert>
+            </Snackbar>
         </Stack>
     );
 }

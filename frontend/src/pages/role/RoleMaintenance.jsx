@@ -30,15 +30,10 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import MaintenanceEditIcon from '../../components/MaintenanceEditIcon';
 import { HEADER } from '../../config';
 import { useDispatch, useSelector } from '../../redux/store';
-import { getRoles, getRoleDetails, getAuthorityRoleOptions, selectAuthorityRoles, getPermissionCatalog, clearPermissionCatalog, createRole, updateRole, deleteRole } from '../../redux/slices/role';
+import { getRoles, getRoleDetails, getRoleUsers, getAuthorityRoleOptions, selectAuthorityRoles, getPermissionCatalog, clearPermissionCatalog, createRole, updateRole, deleteRole } from '../../redux/slices/role';
 
-const sampleEmployees = [
-  'Avery', 'Jordan', 'Taylor', 'Riley', 'Casey', 'Cameron', 'Morgan', 'Quinn', 'Skyler', 'Jamie',
-  'Reese', 'Rowan', 'Parker', 'Drew', 'Payton', 'Robin', 'Ari', 'Sage', 'Cory', 'Frankie',
-];
-const sampleCustomers = [
-  'Ventana Customer', 'Acme Distribution', 'Northstar Logistics', 'Pioneer Supply', 'Summit Freight',
-];
+const initialAssignmentPagination = { page: 0, pageSize: 20 };
+const emptyAssignments = { rows: [], totalCount: 0, loading: true, error: '' };
 const permissionModules = ['AIR Export', 'Network', 'Maintenance'];
 const emptyPermissionCatalog = {};
 const formatRoleTimestamp = (value) => typeof value === 'string'
@@ -117,6 +112,29 @@ export default function RoleMaintenance() {
   const [roleDetails, setRoleDetails] = useState(null);
   const [roleDetailsError, setRoleDetailsError] = useState('');
   const [selectedRow, setSelectedRow] = useState(null);
+  const [assignmentPagination, setAssignmentPagination] = useState(initialAssignmentPagination);
+  const [assignments, setAssignments] = useState(emptyAssignments);
+  const [assignmentRefresh, setAssignmentRefresh] = useState(0);
+  const assignedRoleId = selectedRow?.showAssignments ? selectedRow.id : null;
+  useEffect(() => {
+    if (assignedRoleId == null) return undefined;
+    const request = dispatch(getRoleUsers({
+      roleId: assignedRoleId,
+      page: assignmentPagination.page + 1,
+      pageSize: assignmentPagination.pageSize,
+    }));
+    let active = true;
+    request.unwrap().then(
+      (result) => { if (active) setAssignments({ ...result, loading: false, error: '' }); },
+      (error) => {
+        if (active) setAssignments((current) => ({ ...current, loading: false, error: typeof error === 'string' ? error : error.message }));
+      },
+    );
+    return () => {
+      active = false;
+      request.abort();
+    };
+  }, [dispatch, assignedRoleId, assignmentPagination, assignmentRefresh]);
   const [rowToDelete, setRowToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -318,7 +336,11 @@ export default function RoleMaintenance() {
         <Button
           size="small"
           color="inherit"
-          onClick={() => setSelectedRow({ ...row, showAssignments: true })}
+          onClick={() => {
+            setAssignments(emptyAssignments);
+            setAssignmentPagination(initialAssignmentPagination);
+            setSelectedRow({ ...row, showAssignments: true });
+          }}
           sx={{ minWidth: 0, p: 0, fontSize: 'inherit', textDecoration: 'underline', textTransform: 'none' }}
         >
           {value}
@@ -360,16 +382,6 @@ export default function RoleMaintenance() {
       ),
     },
   ];
-
-  const assignedUsers = selectedRow?.showAssignments
-    ? (activeTab === 0 ? sampleEmployees : sampleCustomers)
-      .slice(0, Number(selectedRow.assignedCount))
-      .map((name, index) => ({
-        id: `${selectedRow.id}-assignee-${index + 1}`,
-        serialNumber: String(index + 1).padStart(2, '0'),
-        name,
-      }))
-    : [];
 
   return (
     <Box sx={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', height: activeTab === 0 ? 'auto' : `calc(100dvh - ${HEADER.H_DASHBOARD_DESKTOP + 8}px)`, minHeight: 360, px: { xs: 1.5, sm: 2.5 }, pt: 2, pb: 1, width: '100%', minWidth: 0, maxWidth: '100%' }}>
@@ -726,13 +738,13 @@ export default function RoleMaintenance() {
         onClose={() => setSelectedRow(null)}
         fullWidth={!selectedRow?.showAssignments}
         maxWidth={selectedRow?.showAssignments ? false : 'xs'}
-        PaperProps={selectedRow?.showAssignments ? { sx: { width: 'min(720px, calc(100vw - 24px))', m: 1.5 } } : undefined}
+        PaperProps={selectedRow?.showAssignments ? { sx: { width: 'min(800px, calc(100vw - 24px))', m: 1.5 } } : undefined}
       >
         <DialogTitle sx={{ fontSize: 14, pb: 1, borderBottom: selectedRow?.showAssignments ? '1px solid #999' : 'none' }}>
           {selectedRow?.showAssignments ? (
             <Stack direction="row" alignItems="center" justifyContent="space-between">
               <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
-                {selectedRow.role} - {activeTab === 0 ? 'Employee' : 'Customer'} List
+                {selectedRow.role} - {selectedRow.roleKind === 'EMPLOYEE' ? 'Employee' : 'Customer'} List
               </Typography>
               <Button
                 size="small"
@@ -747,28 +759,49 @@ export default function RoleMaintenance() {
         </DialogTitle>
         <DialogContent sx={selectedRow?.showAssignments ? { pt: '12px !important', pb: 2 } : undefined}>
           {selectedRow?.showAssignments ? (
-            <Box sx={{ height: 210, width: '100%', border: '1px solid #e2e2e2', borderRadius: 1, overflow: 'hidden' }}>
-              <DataGrid
-                rows={assignedUsers}
-                columns={[
-                  { field: 'serialNumber', headerName: 'SNo', width: 58, sortable: false, filterable: false },
-                  { field: 'name', headerName: 'Names', flex: 1, sortable: false, filterable: false },
-                ]}
-                hideFooter
-                disableColumnMenu
-                disableRowSelectionOnClick
-                rowHeight={27}
-                columnHeaderHeight={28}
-                localeText={{ noRowsLabel: 'No users assigned.' }}
-                sx={{
-                  border: 0,
-                  fontSize: 10,
-                  '& .MuiDataGrid-columnHeaders': { bgcolor: '#f5f5f5' },
-                  '& .MuiDataGrid-columnHeaderTitle': { fontSize: 10, fontWeight: 600 },
-                  '& .MuiDataGrid-cell': { borderColor: '#f0f0f0', outline: 'none !important' },
-                }}
-              />
-            </Box>
+            <Stack spacing={1}>
+              {assignments.error && (
+                <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => {
+                  setAssignments((current) => ({ ...current, loading: true, error: '' }));
+                  setAssignmentRefresh((count) => count + 1);
+                }}>Retry</Button>}>
+                  {assignments.error}
+                </Alert>
+              )}
+              <Box sx={{ height: 300, width: '100%', border: '1px solid #e2e2e2', borderRadius: 1, overflow: 'hidden' }}>
+                <DataGrid
+                  rows={assignments.rows}
+                  loading={assignments.loading}
+                  columns={[
+                    { field: 'serialNumber', headerName: 'SNo', width: 58, sortable: false, filterable: false },
+                    { field: 'name', headerName: 'Names', flex: 1, sortable: false, filterable: false },
+                    { field: 'email', headerName: 'Email', flex: 1.5, minWidth: 140, sortable: false, filterable: false },
+                  ]}
+                  paginationMode="server"
+                  rowCount={assignments.totalCount}
+                  paginationModel={assignmentPagination}
+                  onPaginationModelChange={(model) => {
+                    if (model.page === assignmentPagination.page && model.pageSize === assignmentPagination.pageSize) return;
+                    setAssignments((current) => ({ ...current, rows: [], loading: true, error: '' }));
+                    setAssignmentPagination(model);
+                  }}
+                  pageSizeOptions={[20, 50, 100]}
+                  hideFooterSelectedRowCount
+                  disableColumnMenu
+                  disableRowSelectionOnClick
+                  rowHeight={27}
+                  columnHeaderHeight={28}
+                  localeText={{ noRowsLabel: 'No users assigned.' }}
+                  sx={{
+                    border: 0,
+                    fontSize: 10,
+                    '& .MuiDataGrid-columnHeaders': { bgcolor: '#f5f5f5' },
+                    '& .MuiDataGrid-columnHeaderTitle': { fontSize: 10, fontWeight: 600 },
+                    '& .MuiDataGrid-cell': { fontSize: 13, borderColor: '#f0f0f0', outline: 'none !important' },
+                  }}
+                />
+              </Box>
+            </Stack>
           ) : selectedRow && (
             <Stack spacing={1} sx={{ py: 1 }}>
               <Typography sx={{ fontSize: 12 }}><b>Role:</b> {selectedRow.role}</Typography>

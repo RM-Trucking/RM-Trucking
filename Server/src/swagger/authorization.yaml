@@ -484,7 +484,7 @@ paths:
       tags:
         - Authorization
       summary: Authenticate using login username or email
-      description: Send one identifier and a password. The identifier may be a login username or email. The 24-hour access token contains the user's role and permission details; these are not duplicated in the response body. Refresh tokens expire in 30 days. Email login is rejected with HTTP 409 when multiple accounts share that email; use the login username as the identifier instead.
+      description: Send one identifier and a password. The identifier may be a login username or email. On success, the server sets compact HttpOnly access and refresh cookies; tokens are not returned in JSON. The access token includes permission keys, while full permission details are available from the session endpoint. Email login is rejected with HTTP 409 when multiple accounts share that email; use the login username as the identifier instead.
       requestBody:
         required: true
         content:
@@ -494,14 +494,13 @@ paths:
               password: MySecurePass123
       responses:
         "200":
-          description: Login successful
+          description: Login successful; HttpOnly access and refresh cookies are set
           content:
             application/json:
               example:
                 success: true
                 data:
-                  accessToken: eyJhbGciOi...
-                  refreshToken: eyJhbGciOi...
+                  authenticated: true
         "409":
           description: Multiple accounts use the supplied email; log in using loginUserName instead
         "401":
@@ -511,22 +510,52 @@ paths:
       tags:
         - Authorization
       summary: Refresh the access token
-      description: Validates the original 30-day refresh token and issues a new 24-hour access token with current role and permission claims. The existing refresh token remains unchanged and must be retained by the client.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            example:
-              refreshToken: eyJhbGciOi...
+      description: Reads the HttpOnly refresh cookie and sets a new 24-hour access cookie with current role and permission claims. The original 30-day refresh cookie is unchanged.
       responses:
         "200":
-          description: New access token issued
+          description: New access cookie issued
           content:
             application/json:
               example:
                 success: true
                 data:
-                  accessToken: eyJhbGciOi...
+                  authenticated: true
+        "401":
+          description: Missing or expired refresh cookie
+  /api/authorization/session:
+    get:
+      tags:
+        - Authorization
+      summary: Get the current session
+      description: Requires the HttpOnly access cookie and loads the current user, role/station names, and full permission details from DB2 for UI initialization.
+      responses:
+        "200":
+          description: Current authenticated user and claims
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  user:
+                    userId: 7
+                    userName: Jane Smith
+                    loginUserName: jane.smith
+                    email: jane.smith@rmtrucking.com
+                    userType: EMPLOYEE
+                    customerId: null
+                    roles: []
+                    permissions: []
+        "401":
+          description: Missing or invalid access cookie
+  /api/authorization/logout:
+    post:
+      tags:
+        - Authorization
+      summary: Log out
+      description: Clears the access and refresh cookies.
+      responses:
+        "200":
+          description: Authentication cookies cleared
   /api/authorization/forgot-password:
     post:
       tags:

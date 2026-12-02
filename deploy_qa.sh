@@ -58,10 +58,12 @@ cat > dist/server/.env <<'ENVFILE'
 DB2_CONNECTION_STRING=Driver={IBM i Access ODBC Driver};System=192.168.180.2;UserID=manzar;Password=Ed/1fgiz;NAM=1;CCSID=1208;IgnoreWarnings=1;
 DB2_LIBRARY=RANDM_LCL
 ENVIRONMENT=qa
+AUTH_COOKIE_SECURE=false
 PORT=5500
 JWT_EXPIRY=36000s
 FIRST_EDI_204_REQUEST_PATH=/home/FTP/NWPICKUP/REQUEST
 HANDLING_UNIT_IMAGE_PATH=/home/netwok-app-docs/handling-unit-images
+CORS_ALLOWED_ORIGINS=http://localhost:4000,http://localhost:5173,http://192.168.180.2:5500
 ENVFILE
 
 # Remove existing zip on remote

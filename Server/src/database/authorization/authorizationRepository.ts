@@ -10,6 +10,24 @@ const roleHierarchy = `${SCHEMA}."RoleHierarchyLink"`;
 const permissions = `${SCHEMA}."Permission"`;
 const resetOtps = `${SCHEMA}."PasswordResetOtp"`;
 
+function mapUserRecord(row: any): UserRecord {
+    return {
+        userId: Number(row.userId ?? row.USERID),
+        userName: String(row.userName ?? row.USERNAME ?? ''),
+        loginUserName: String(row.loginUserName ?? row.LOGINUSERNAME ?? ''),
+        email: String(row.email ?? row.EMAIL ?? ''),
+        passwordHash: String(row.passwordHash ?? row.PASSWORDHASH ?? ''),
+        createdAt: row.createdAt ?? row.CREATEDAT,
+        createdBy: row.createdBy ?? row.CREATEDBY ?? null,
+        activeStatus: String(row.activeStatus ?? row.ACTIVESTATUS ?? '') as UserRecord['activeStatus'],
+        userType: String(row.userType ?? row.USERTYPE ?? '') as UserRecord['userType'],
+        customerId: row.customerId ?? row.CUSTOMERID ?? null,
+        companyName: row.companyName ?? row.COMPANYNAME ?? null,
+        updatedAt: row.updatedAt ?? row.UPDATEDAT,
+        updatedBy: row.updatedBy ?? row.UPDATEDBY ?? null,
+    };
+}
+
 export interface RoleRecord {
     roleId: number;
     name: string;
@@ -279,8 +297,8 @@ export async function replaceRolePermissions(conn: Connection, roleId: number, p
 }
 
 export async function getUserById(conn: Connection, userId: number): Promise<UserRecord | null> {
-    const rows = (await conn.query(`SELECT * FROM ${users} WHERE "userId" = ?`, [userId])) as UserRecord[];
-    return rows[0] ?? null;
+    const rows = (await conn.query(`SELECT * FROM ${users} WHERE "userId" = ?`, [userId])) as any[];
+    return rows[0] ? mapUserRecord(rows[0]) : null;
 }
 
 export async function getUserNameById(conn: Connection, userId: number | null): Promise<string | null> {
@@ -291,28 +309,29 @@ export async function getUserNameById(conn: Connection, userId: number | null): 
 }
 
 export async function getUserByLoginName(conn: Connection, loginUserName: string): Promise<UserRecord | null> {
-    const rows = (await conn.query(`SELECT * FROM ${users} WHERE UPPER("loginUserName") = UPPER(?)`, [loginUserName])) as UserRecord[];
-    return rows[0] ?? null;
+    const rows = (await conn.query(`SELECT * FROM ${users} WHERE UPPER("loginUserName") = UPPER(?)`, [loginUserName])) as any[];
+    return rows[0] ? mapUserRecord(rows[0]) : null;
 }
 
 export async function getUserByName(conn: Connection, userName: string): Promise<UserRecord | null> {
     const rows = (await conn.query(
         `SELECT * FROM ${users} WHERE UPPER("userName") = UPPER(?) OR UPPER("loginUserName") = UPPER(?)`,
         [userName, userName],
-    )) as UserRecord[];
-    return rows[0] ?? null;
+    )) as any[];
+    return rows[0] ? mapUserRecord(rows[0]) : null;
 }
 
 export async function getUserByEmail(conn: Connection, email: string): Promise<UserRecord | null> {
-    const rows = (await conn.query(`SELECT * FROM ${users} WHERE UPPER("email") = UPPER(?)`, [email])) as UserRecord[];
-    return rows[0] ?? null;
+    const rows = (await conn.query(`SELECT * FROM ${users} WHERE UPPER("email") = UPPER(?)`, [email])) as any[];
+    return rows[0] ? mapUserRecord(rows[0]) : null;
 }
 
 export async function getUsersByEmail(conn: Connection, email: string): Promise<UserRecord[]> {
-    return (await conn.query(
+    const rows = (await conn.query(
         `SELECT * FROM ${users} WHERE UPPER("email") = UPPER(?) ORDER BY "userId"`,
         [email],
-    )) as UserRecord[];
+    )) as any[];
+    return rows.map(mapUserRecord);
 }
 
 function buildUserFilters(

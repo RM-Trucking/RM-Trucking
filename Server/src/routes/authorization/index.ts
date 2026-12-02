@@ -19,6 +19,19 @@ router.post('/refresh', async (req, res) => {
     conn.close();
 });
 
+// CURRENT AUTHENTICATED SESSION
+router.get('/session', authenticateJWT, async (req, res) => {
+    const conn = await db();
+    try {
+        await authorizationController.getSession(req, res, conn);
+    } finally {
+        await conn.close();
+    }
+});
+
+// LOGOUT
+router.post('/logout', authorizationController.logout);
+
 // FORGOT PASSWORD
 router.post('/forgot-password', async (req, res) => {
     const conn = await db();

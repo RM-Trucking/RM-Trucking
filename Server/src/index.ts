@@ -2,6 +2,7 @@ import './config/env'; // load env first
 import express, { Express, Request, Response, NextFunction } from 'express';
 import { Server } from 'http';
 import swaggerUi from 'swagger-ui-express';
+import cookieParser from 'cookie-parser';
 import { swaggerSpec } from './config/swagger';
 import { join, resolve, sep } from 'path';
 import { existsSync, mkdirSync } from 'fs';
@@ -10,6 +11,7 @@ import cors from 'cors';
 import { initializeDB2Pool, closeDB2Pool, getSchema } from './config/db2';
 import { enhancedShipmentImageRoute, getEnhancedShipmentImageDirectory } from './utils/enhancedShipmentImageStorage';
 import { toUtcDate } from './utils/dateFormater';
+import { CORS_ALLOWED_ORIGINS } from './config/env';
 
 // ============================================================================
 // CONFIGURATION
@@ -114,12 +116,28 @@ function mountUploadStaticRoute(routePath: string, directoryPath: string | undef
 // ============================================================================
 
 // CORS middleware
+const allowedOrigins = CORS_ALLOWED_ORIGINS.length > 0 ? CORS_ALLOWED_ORIGINS : ['http://localhost:4000'];
+
 app.use(cors({
-    origin: '*', // You can restrict this to specific origins if needed
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)),
+    credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Request-ID'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Request-ID', 'X-CSRF-Token'],
     exposedHeaders: ['X-Request-ID'],
 }));
+
+const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use((req: Request, res: Response, next: NextFunction) => {
+    const origin = req.get('origin');
+    const requestOrigin = `${req.protocol}://${req.get('host')}`;
+    if (unsafeMethods.has(req.method) && origin && origin !== requestOrigin && !allowedOrigins.includes(origin)) {
+        res.status(403).json({ success: false, message: 'Request origin is not allowed' });
+        return;
+    }
+    next();
+});
+
+app.use(cookieParser());
 
 // Security headers
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -180,7 +198,9 @@ const use = (fn: any) => (req: any, res: any, next: any) =>
 // ============================================================================
 // SWAGGER SETUP
 // ============================================================================
-app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+    swaggerOptions: { withCredentials: true },
+}));
 
 // ============================================================================
 // ROUTES

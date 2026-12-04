@@ -195,8 +195,8 @@ export default function ConsolidateInboundDeliveryAlert({ data }) {
           margin-bottom: 15px;
         }
         .black-header-row th {
-          background-color: #000000;
-          color: #ffffff;
+          background-color: #fff;
+          color: #000;
           font-size: 11px;
           font-weight: bold;
           text-transform: uppercase;
@@ -236,8 +236,8 @@ export default function ConsolidateInboundDeliveryAlert({ data }) {
           border-collapse: collapse;
         }
         .delivery-grid-table th {
-          background-color: #000000;
-          color: #ffffff;
+          background-color: #fff;
+          color: #000;
           font-size: 11px;
           font-weight: bold;
           text-transform: uppercase;
@@ -276,7 +276,7 @@ function PrintPage({ rows, pageNumber, totalPages, metadata, formatIndex }) {
                     </div>
 
                     {/* Shifting the contact details block directly to the right margin end boundary */}
-                    <div className="company-contact-info" style={{ marginRight: 'auto', textAlign: 'left', marginTop : '20px' }}>
+                    <div className="company-contact-info" style={{ marginRight: 'auto', textAlign: 'left', marginTop: '20px' }}>
                         840 E Green St STE 100,<br />
                         Bensenville, IL 60106<br />
                         Ph# (847)616-1080 Fax# (847)616-8811
@@ -326,8 +326,8 @@ function PrintPage({ rows, pageNumber, totalPages, metadata, formatIndex }) {
             <table className="logistics-data-table">
                 <thead>
                     <tr className="black-header-row">
-                        <th style={{ width: '50%' }}>Pick Up</th>
-                        <th style={{ width: '50%' }}>Agent</th>
+                        <th style={{ width: '50%', backgroundColor: '#000', color: '#fff' }}>PICK UP</th>
+                        <th style={{ width: '50%', backgroundColor: '#000', color: '#fff' }}>AGENT</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -361,6 +361,16 @@ function PrintPage({ rows, pageNumber, totalPages, metadata, formatIndex }) {
             </table>
 
             {/* 3. LOGISTICS DISPATCH MATRIX (MAXIMUM OF 3 ROWS PER PAGE BLOCK) */}
+            <div style={{
+                backgroundColor: '#000',
+                color: '#fff',
+                fontSize: '11px',
+                fontWeight: 'bold',
+                textTransform: 'uppercase',
+                padding: '4px 8px',
+                textAlign: 'center',
+                letterSpacing: '1px'
+            }}>DELIVERY INFORMATION</div>
             <table className="delivery-grid-table">
                 <thead>
                     <tr className="black-header-row">

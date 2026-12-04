@@ -2238,6 +2238,7 @@ const ConsolidateHomePage = ({ type }) => {
       additionalEmail: shipmentData?.carrierDetails?.deliveryDetails?.deliveryCommonInfo?.deliveryAlertDetails?.emailInfo?.additionalEmails || '',
       additionalEmailsArray: [],
       airportTransfer: shipmentData?.carrierDetails?.deliveryDetails?.deliveryCommonInfo?.airportTransfer,
+      pickupDetails : shipmentData?.carrierDetails?.pickupDetails,      
     };
     const zipRateNum = Number(individualZipRate || 0);
     const consolWeightNum = Number(totalConsolWeight || 0);
@@ -2794,6 +2795,9 @@ const ConsolidateHomePage = ({ type }) => {
                     watchedOriginAirport={watchedOriginAirport}
                     watchedDestinationAirport={watchedDestinationAirport}
                     watchedLinehaulAddAcc={watchedLinehaulAddAcc}
+                    consolidatedFilterObj = {consolidatedFilterObj}
+                    selectedDeliveryDetailsList = {selectedDeliveryDetailsList}
+                    selectedShipmentObjects = {selectedShipmentObjects}
                   />
                   <ConsolidateLinehaul type={type}
                     dispatch={dispatch}

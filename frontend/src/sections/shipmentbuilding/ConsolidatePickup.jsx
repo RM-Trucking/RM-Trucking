@@ -46,9 +46,8 @@ import {
 } from '../../redux/slices/shipment';
 import PickupAccessorialDialog from './PickupAccessorialDialog';
 import AddAccessorialDialog from './AddAccessorialDialog';
-import BillOfLadingAuto from './BillOfLadingAuto';
-import ReferenceDialog from './ReferenceDialog';
-import { getObjectForBOL } from './getObjForBOL';
+import ConsolidatePickupAlert from './ConsolidatePickupAlert';
+import { getObjectForCPAlert } from './getObjectForCPAlert';
 
 const ConsolidatePickup = ({
     type,
@@ -121,7 +120,11 @@ const ConsolidatePickup = ({
     watchedDeliveryToLocation,
     watchedOriginAirport,
     watchedDestinationAirport,
-    watchedLinehaulAddAcc
+    watchedLinehaulAddAcc,
+    consolidatedFilterObj,
+    selectedDeliveryDetailsList,
+    selectedShipmentObjects,
+
 }) => {
     const contentRef = useRef(null);
     const [subModal, setSubModal] = useState({ type: 'pickup', open: false });
@@ -131,9 +134,74 @@ const ConsolidatePickup = ({
         console.error("Error caught:", info);
         console.log(error);
     };
-    const handlePrint = useReactToPrint({
-        contentRef, documentTitle: `Bill_of_Lading_${selectedShipmentBuildObj?.shipmentId}`
-    })
+    const printContentRef = useRef(null);
+    const [printData, setPrintData] = useState(null);
+    const [alertPdfErr, setAlertPdfErr] = useState(false);
+    const [alertPdfErrMsg, setAlertPdfErrMsg] = useState([]);
+
+    // useReactToPrint definition configured to look at our target content container frame
+    const triggerPrintAction = useReactToPrint({
+        contentRef: printContentRef, // V3 syntax uses contentRef
+        onAfterPrint: () => setPrintData(null), // Clean data payload when print completes/cancels
+        documentTitle: `Pickup_Alert`,
+    });
+    useEffect(() => {
+        if (printData && printContentRef.current) {
+            // Crucial fix: Wrap in a zero-delay timeout to allow React to 
+            // finish drawing the new table data inside the DOM node.
+            const timer = setTimeout(() => {
+                triggerPrintAction();
+            }, 50);
+            return () => clearTimeout(timer);
+        }
+    }, [printData, triggerPrintAction]);
+    // Trigger event handler mounted directly to your MUI Button
+    const handlePrintClick = () => {
+        const currentValues = getValues();
+
+        // 1. Define all required fields with user-friendly error names
+        const lineHaul = currentValues?.carrierInfo?.lineHaul;
+        const lhManual = lineHaul?.manualFromLocationDetails;
+        const delivery = currentValues?.carrierInfo?.deliveryDetails;
+
+        const requiredFields = [
+            { value: lineHaul?.carrier, label: "Line Haul Carrier" },
+            { value: lineHaul?.billNumber, label: "Line Haul Bill Number" },
+            { value: lhManual?.line1, label: "Line Haul Origin Address Line 1" },
+            { value: lhManual?.city, label: "Line Haul Origin City" },
+            { value: lhManual?.state, label: "Line Haul Origin State" },
+            { value: lhManual?.zip, label: "Line Haul Origin ZIP" },
+        ];
+
+        // 2. Filter out the missing fields
+        const missingFields = requiredFields
+            .filter(field => !field.value)
+            .map(field => field.label);
+
+        // 3. Run your conditional logic
+        if (missingFields.length === 0) {
+            // All fields are valid, compile data
+            const compiledData = getObjectForCPAlert(
+                getValues,
+                consolidatedFilterObj,
+                selectedDeliveryDetailsList,
+                selectedShipmentObjects,
+                carrierTerminalDropdown,
+                watchedCarrierInfo
+            );
+
+            setPrintData(compiledData);
+        } else {
+            setAlertPdfErr(true);
+            // Construct a clean, scannable error message
+            const errorMessage = `Please fill out the following required fields:\n• ${missingFields.join('\n• ')}`;
+
+            // Replace this with your standard notification system (e.g., toast.error, alert, or state error)
+            setAlertPdfErrMsg(errorMessage);
+        }
+
+
+    };
     return (
         <ErrorBoundary
             FallbackComponent={ErrorFallback}
@@ -851,9 +919,18 @@ const ConsolidatePickup = ({
                                             boxShadow: 'none',
                                         },
                                     }}
+                                    onClick={handlePrintClick}
                                 >
                                     Print
                                 </Button>
+                                {/* Hidden print container wrapper frame - mounts only during active print sessions */}
+                                {printData && (
+                                    <div style={{ display: 'none' }}>
+                                        <div ref={printContentRef} className="bol-print-wrapper">
+                                            <ConsolidatePickupAlert data={printData} />
+                                        </div>
+                                    </div>
+                                )}
                             </Box>
                         </Box>
 
@@ -1211,6 +1288,13 @@ const ConsolidatePickup = ({
                     <Snackbar open={carrierTerminalSelectError} autoHideDuration={3000} onClose={() => setCarrierTerminalSelectError(false)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}>
 
                         <Alert severity="information" variant="filled">Please select a carrier and terminal for {watchedLineHaulToggledAddress}.</Alert>
+
+                    </Snackbar>
+                    <Snackbar open={alertPdfErr} autoHideDuration={6000} onClose={() => { setAlertPdfErr(false); setAlertPdfErrMsg(''); }} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}>
+
+                        <Alert severity="error" variant="filled">
+                            {alertPdfErrMsg}
+                        </Alert>
 
                     </Snackbar>
                 </>}

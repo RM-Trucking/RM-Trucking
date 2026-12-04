@@ -365,23 +365,55 @@ export default function HomePage() {
                             return;
                         }
                     }
-
+                    
                     if (validatedLinehaulRouting === 'LINE_HAUL_DELIVERY') {
-                        const firstCarrierId = matchingShipments[0]?.carrierDetails?.pickupDetails?.carrierId;
-                        const firstTerminalId = matchingShipments[0]?.carrierDetails?.pickupDetails?.terminalId;
+                        const firstPickupCarrierId = matchingShipments[0]?.carrierDetails?.pickupDetails?.carrierId;
+                        const firstPickupTerminalId = matchingShipments[0]?.carrierDetails?.pickupDetails?.terminalId;
+
+                        const firstLinehaulCarrierId = matchingShipments[0]?.carrierDetails?.linehaulDetails?.linehaulPrimaryInfo?.carrierId;
+                        const firstLinehaulTerminalId = matchingShipments[0]?.carrierDetails?.linehaulDetails?.linehaulPrimaryInfo?.terminalId;
 
                         const hasCarrierTerminalMismatch = matchingShipments.some((shipment) => {
-                            const currentCarrierId = shipment?.carrierDetails?.pickupDetails?.carrierId;
-                            const currentTerminalId = shipment?.carrierDetails?.pickupDetails?.terminalId;
-                            return currentCarrierId !== firstCarrierId || currentTerminalId !== firstTerminalId;
+                            const currentPickupCarrierId = shipment?.carrierDetails?.pickupDetails?.carrierId;
+                            const currentPickupTerminalId = shipment?.carrierDetails?.pickupDetails?.terminalId;
+
+                            const currentLinehaulCarrierId = shipment?.carrierDetails?.linehaulDetails?.linehaulPrimaryInfo?.carrierId;
+                            const currentLinehaulTerminalId = shipment?.carrierDetails?.linehaulDetails?.linehaulPrimaryInfo?.terminalId;
+
+                            const isPickupMismatch =
+                                currentPickupCarrierId !== firstPickupCarrierId ||
+                                currentPickupTerminalId !== firstPickupTerminalId;
+
+                            const isLinehaulMismatch =
+                                currentLinehaulCarrierId !== firstLinehaulCarrierId ||
+                                currentLinehaulTerminalId !== firstLinehaulTerminalId;
+
+                            return isPickupMismatch || isLinehaulMismatch;
                         });
 
                         if (hasCarrierTerminalMismatch) {
                             setShowAddressAlert(true);
                             consolidateValid = false;
-                            return; // Exit early if carrier or terminal IDs do not align
+                            return; // Exit early if pickup or linehaul carrier/terminal IDs do not align
+                        }
+                        // ==========================================
+                        //  CHECK: the consignee on the step 2 should be same with the address if there is no mismatch on pickup
+                        // ==========================================
+
+                        const firstConsignee = getConsigneeAddress(matchingShipments[0]);
+                        const firstConsigneeStr = JSON.stringify(firstConsignee);
+
+                        const hasConsigneeMismatch = matchingShipments.some((shipment) => {
+                            return JSON.stringify(getConsigneeAddress(shipment)) !== firstConsigneeStr;
+                        });
+
+                        if (hasConsigneeMismatch) {
+                            setShowAddressAlert(true);
+                            consolidateValid = false;
+                            return; // Stop execution on consignee mismatch
                         }
                     }
+
                 }
 
             }
@@ -590,7 +622,7 @@ export default function HomePage() {
 
                 </Stack> */}
                 {/* Actions Section Container */}
-                {/* <Stack
+                <Stack
                     direction="row"
                     alignItems="center"
                     justifyContent={'space-between'}
@@ -747,7 +779,7 @@ export default function HomePage() {
                         </Stack>
                         <SharedSearchField page="shipmentbuilding" />
                     </Stack>
-                </Stack> */}
+                </Stack>
 
                 <ShipmentViewTable watchedConsolidateFlag={watchedConsolidateFlag} control={control}
                     setValue={setValue} getValues={getValues} />

@@ -227,6 +227,40 @@ export async function updateDeliveryRecord(conn: Connection, shipmentId: number,
     await updateOrInsert(conn, "Network_Shipment_Delivery_Info", details, deliveryColumns, "shipmentId", shipmentId);
 }
 
+export async function clearLinehaulRecords(conn: Connection, shipmentId: number): Promise<void> {
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Linehaul_Accessorial" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Linehaul_Common_Info" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Linehaul_Info" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+}
+
+export async function clearDeliveryRecords(conn: Connection, shipmentId: number): Promise<void> {
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Delivery_Accessorial" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Delivery_Alert_Info" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Delivery_Common_Info" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+    await conn.query(
+        `DELETE FROM ${SCHEMA}."Network_Shipment_Delivery_Info" WHERE "shipmentId" = ?`,
+        [shipmentId]
+    );
+}
+
 export async function updateShipperRecord(conn: Connection, entityId: number, details: Record<string, SqlValue>): Promise<void> {
     await updateOrInsert(conn, "Network_Shipment_Shipper_Info", details, shipperColumns, "entityId", entityId);
 }

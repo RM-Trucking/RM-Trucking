@@ -22,8 +22,8 @@ export async function createUser(
     const query = `
         SELECT "userId"
         FROM FINAL TABLE (
-            INSERT INTO ${SCHEMA}."User" ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId")
-            VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?)
+            INSERT INTO ${SCHEMA}."User" ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "firstLogin")
+            VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, 'N')
         )
     `;
 
@@ -168,10 +168,11 @@ export async function updateUser(
 export async function updateUserPassword(
     conn: Connection,
     userId: number,
-    passwordHash: string
+    passwordHash: string,
+    firstLogin: 'Y' | 'N' = 'Y',
 ): Promise<boolean> {
-    const query = `UPDATE User SET password_hash = ? WHERE user_id = ?`;
-    await conn.query(query, [passwordHash, userId]);
+    const query = `UPDATE ${SCHEMA}."User" SET "passwordHash" = ?, "firstLogin" = ? WHERE "userId" = ?`;
+    await conn.query(query, [passwordHash, firstLogin, userId]);
     return true;
 }
 

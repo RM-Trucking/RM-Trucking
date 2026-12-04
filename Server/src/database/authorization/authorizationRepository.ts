@@ -21,6 +21,7 @@ function mapUserRecord(row: any): UserRecord {
         createdBy: row.createdBy ?? row.CREATEDBY ?? null,
         activeStatus: String(row.activeStatus ?? row.ACTIVESTATUS ?? '') as UserRecord['activeStatus'],
         userType: String(row.userType ?? row.USERTYPE ?? '') as UserRecord['userType'],
+        firstLogin: String(row.firstLogin ?? row.FIRSTLOGIN ?? 'N') as UserRecord['firstLogin'],
         customerId: row.customerId ?? row.CUSTOMERID ?? null,
         companyName: row.companyName ?? row.COMPANYNAME ?? null,
         updatedAt: row.updatedAt ?? row.UPDATEDAT,
@@ -51,6 +52,7 @@ export interface UserRecord {
     createdBy: number | null;
     activeStatus: 'Y' | 'N';
     userType: 'EMPLOYEE' | 'CUSTOMER';
+    firstLogin: 'Y' | 'N';
     customerId: number | null;
     companyName: string | null;
     customerName?: string | null;
@@ -515,7 +517,7 @@ export async function insertUser(conn: Connection, input: {
     updatedBy: number | null;
 }): Promise<UserRecord> {
     await conn.query(
-        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "companyName", "updatedAt", "updatedBy") VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?)`,
+        `INSERT INTO ${users} ("userName", "loginUserName", "email", "passwordHash", "createdAt", "createdBy", "activeStatus", "userType", "customerId", "companyName", "firstLogin", "updatedAt", "updatedBy") VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?, 'Y', ?, ?, ?, 'N', (CURRENT_TIMESTAMP - CURRENT_TIMEZONE), ?)`,
         [input.userName, input.loginUserName, input.email, input.passwordHash, input.createdBy, input.userType, input.customerId, input.companyName, input.updatedBy] as any[],
     );
     const result = (await conn.query(`SELECT IDENTITY_VAL_LOCAL() AS "userId" FROM SYSIBM.SYSDUMMY1`)) as Array<{ userId: number }>;
@@ -625,5 +627,5 @@ export async function consumeResetOtp(conn: Connection, resetOtpId: number): Pro
 }
 
 export async function updatePassword(conn: Connection, userId: number, passwordHash: string): Promise<void> {
-    await conn.query(`UPDATE ${users} SET "passwordHash" = ? WHERE "userId" = ?`, [passwordHash, userId]);
+    await conn.query(`UPDATE ${users} SET "passwordHash" = ?, "firstLogin" = 'Y' WHERE "userId" = ?`, [passwordHash, userId]);
 }

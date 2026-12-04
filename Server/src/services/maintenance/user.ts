@@ -88,9 +88,6 @@ export async function loginUser(conn: Connection, loginReq: LoginRequest): Promi
         email: user.email,
     };
 
-    console.log(JWT_EXPIRY);
-
-
     const accessToken = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRY } as any);
 
     console.log("System time:", new Date().toISOString());
@@ -180,7 +177,7 @@ export async function changeUserPassword(
     const newPasswordHash = createPasswordHash(newPassword);
 
     // Update password
-    return await userDB.updateUserPassword(conn, userId, newPasswordHash);
+    return await userDB.updateUserPassword(conn, userId, newPasswordHash, 'Y');
 }
 
 /**
@@ -197,7 +194,7 @@ export async function resetUserPassword(conn: Connection, userId: number): Promi
     const passwordHash = createPasswordHash(newPassword);
 
     // Update password
-    await userDB.updateUserPassword(conn, userId, passwordHash);
+    await userDB.updateUserPassword(conn, userId, passwordHash, 'N');
 
     return newPassword;
 }

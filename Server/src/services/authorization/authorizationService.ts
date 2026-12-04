@@ -73,6 +73,7 @@ type CreatedUser = UserWithRoleIds & { credentialEmailSent: boolean };
 export interface TokenPair {
     accessToken: string;
     refreshToken: string;
+    firstLogin: 'Y' | 'N';
 }
 
 type RoleWithAuditNames = Role & { createdByName: string | null; updatedByName: string | null };
@@ -629,7 +630,7 @@ export async function login(conn: Connection, input: LoginRequest): Promise<Toke
 export function generateTokenPair(user: User): TokenPair {
     const accessToken = generateAccessToken(user);
     const refreshToken = jwt.sign({ userId: user.userId, type: 'refresh' }, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL } as any);
-    return { accessToken, refreshToken };
+    return { accessToken, refreshToken, firstLogin: user.firstLogin ?? 'N' };
 }
 
 function generateAccessToken(user: User): string {

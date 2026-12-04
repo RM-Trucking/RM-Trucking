@@ -484,7 +484,7 @@ paths:
       tags:
         - Authorization
       summary: Authenticate using login username or email
-      description: Send one identifier and a password. The identifier may be a login username or email. On success, the server sets compact HttpOnly access and refresh cookies; tokens are not returned in JSON. The access token includes permission keys, while full permission details are available from the session endpoint. Email login is rejected with HTTP 409 when multiple accounts share that email; use the login username as the identifier instead.
+      description: Send one identifier and a password. The identifier may be a login username or email. On success, the server sets compact HttpOnly access and refresh cookies; tokens are not returned in JSON. The response includes firstLogin so clients can route users who still need to set their initial password. The access token includes permission keys, while full permission details are available from the session endpoint. Email login is rejected with HTTP 409 when multiple accounts share that email; use the login username as the identifier instead.
       requestBody:
         required: true
         content:
@@ -501,6 +501,7 @@ paths:
                 success: true
                 data:
                   authenticated: true
+                  firstLogin: N
         "409":
           description: Multiple accounts use the supplied email; log in using loginUserName instead
         "401":

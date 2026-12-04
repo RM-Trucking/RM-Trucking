@@ -15,4 +15,5 @@ export interface User {
   updatedAt: Date;
   updatedBy: number | null;
   companyName: string | null;
+  firstLogin?: 'Y' | 'N';
 }

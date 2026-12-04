@@ -220,6 +220,15 @@ async function updateParty(
 
 async function updateCarrierPrimaryRecords(conn: Connection, shipmentId: number, carrierDetails: Record<string, any>, userId: number): Promise<void> {
     const pickup = carrierDetails.pickupDetails;
+    const isPickupOnlyUpdate = pickup?.pickupRouting === "PICKUP_ONLY"
+        && !carrierDetails.linehaulDetails
+        && !carrierDetails.deliveryDetails;
+
+    if (isPickupOnlyUpdate) {
+        await enhancedDB.clearLinehaulRecords(conn, shipmentId);
+        await enhancedDB.clearDeliveryRecords(conn, shipmentId);
+    }
+
     if (pickup) {
         await enhancedDB.updatePickupRecord(conn, shipmentId, pickup);
         const pickupEntityId = await enhancedDB.getExistingPickupEntityId(conn, shipmentId);

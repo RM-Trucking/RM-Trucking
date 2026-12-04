@@ -284,7 +284,7 @@ export async function login(req: Request, res: Response, conn: Connection): Prom
         const tokenPair = await authorizationService.login(conn, req.body);
         res.cookie(ACCESS_TOKEN_COOKIE, tokenPair.accessToken, accessTokenCookieOptions);
         res.cookie(REFRESH_TOKEN_COOKIE, tokenPair.refreshToken, refreshTokenCookieOptions);
-        res.status(200).json({ success: true, data: { authenticated: true } });
+        res.status(200).json({ success: true, data: { authenticated: true, firstLogin: tokenPair.firstLogin } });
     } catch (error) {
         console.error('Login error:', error);
         const status = error instanceof authorizationService.AmbiguousEmailLoginError ? 409 : 401;

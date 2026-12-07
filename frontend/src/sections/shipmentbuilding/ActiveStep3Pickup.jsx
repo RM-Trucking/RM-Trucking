@@ -893,7 +893,10 @@ const ActiveStep3Pickup = ({
                                 <Button
                                     variant="contained"
                                     size="small"
-                                    onClick={() => setPickupAccModal(true)} // Opens the Dialog
+                                    onClick={() => {
+                                        setActionType('Add');
+                                        setPickupAccModal(true);
+                                    }} // Opens the Dialog
                                     sx={{ bgcolor: '#a22', textTransform: 'none' }}
                                 >
                                     Add Pickup Accessorial

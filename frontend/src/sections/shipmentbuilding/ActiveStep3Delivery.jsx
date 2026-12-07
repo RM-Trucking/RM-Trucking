@@ -788,7 +788,10 @@ const ActiveStep3Delivery = ({
                                 <Button
                                     variant="contained"
                                     size="small"
-                                    onClick={() => setDeliveryAccModal(true)} // Opens the Dialog
+                                    onClick={() => {
+                                        setActionType('Add');
+                                        setDeliveryAccModal(true);
+                                    }} // Opens the Dialog
                                     sx={{ bgcolor: '#a22', textTransform: 'none' }}
                                 >
                                     Add Accessorial

@@ -110,6 +110,7 @@ const ActiveStep2 = ({
         image: null,
         title: "",
     });
+    const [imageErrorSnackbarOpen, setImageErrorSnackbarOpen] = useState(false);
 
     const logError = (e, i) => {
         // Use an error reporting service here
@@ -205,10 +206,17 @@ const ActiveStep2 = ({
         if (file.image) return getImageUrl(file.image);
         if (file instanceof File) return URL.createObjectURL(file);
         if (file.imagePath) {
-            const apiOrigin = new URL(HOST_API_KEY).origin;
-            return new URL(file.imagePath, apiOrigin).href;
+            try {
+                const apiOrigin = new URL(HOST_API_KEY, window.location.origin).origin;
+                return new URL(file.imagePath, apiOrigin).href;
+            } catch {
+                return file.imagePath;
+            }
         }
         return "";
+    };
+    const handleImageLoadError = () => {
+        setImageErrorSnackbarOpen(true);
     };
     const getImageName = (file, index) => {
         const fallback = `Image ${index + 1}`;
@@ -1127,9 +1135,7 @@ const ActiveStep2 = ({
                                                         onClick={() =>
                                                             handleOpenFullImage(file, getImageName(file, index))
                                                         }
-                                                        onError={(event) =>
-                                                            console.error('Failed to load image:', event.currentTarget.src)
-                                                        }
+                                                        onError={handleImageLoadError}
                                                         sx={{
                                                             width: "100%",
                                                             height: "100%",
@@ -1204,6 +1210,7 @@ const ActiveStep2 = ({
                                 component="img"
                                 src={getImageUrl(fullImageDialog.image)}
                                 alt={fullImageDialog.title || "Image Preview"}
+                                onError={handleImageLoadError}
                                 sx={{
                                     display: "block",
                                     maxWidth: "100%",
@@ -1228,6 +1235,20 @@ const ActiveStep2 = ({
                         )}
                     </DialogContent>
                 </Dialog>
+                <Snackbar
+                    open={imageErrorSnackbarOpen}
+                    autoHideDuration={5000}
+                    onClose={() => setImageErrorSnackbarOpen(false)}
+                    anchorOrigin={{ vertical: "top", horizontal: "right" }}
+                >
+                    <Alert
+                        severity="error"
+                        onClose={() => setImageErrorSnackbarOpen(false)}
+                        sx={{ width: "100%" }}
+                    >
+                        Unable to load the image. Please try again.
+                    </Alert>
+                </Snackbar>
                 <Popover
                     open={Boolean(packageDropdownAnchor)}
                     anchorEl={packageDropdownAnchor}

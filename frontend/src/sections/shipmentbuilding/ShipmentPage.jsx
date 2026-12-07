@@ -2266,6 +2266,7 @@ const ShipmentPage = ({ type }) => {
                   editAccIndex={editAccIndex}
                   setActiveNotesIndex={setActiveNotesIndex}
                   setActionType={setActionType}
+                  actionType={actionType}
                   setAddPickUpAccModal={setAddPickUpAccModal}
                   removePickupAcc={removePickupAcc}
                   replacePickupAcc={replacePickupAcc}

@@ -920,7 +920,10 @@ const ActiveStep3Linehaul = ({
                                 <Button
                                     variant="contained"
                                     size="small"
-                                    onClick={() => setLineHaulAccModal(true)} // Opens the Dialog
+                                    onClick={() => {
+                                        setActionType('Add');
+                                        setLineHaulAccModal(true);
+                                    }} // Opens the Dialog
                                     sx={{ bgcolor: '#a22', textTransform: 'none' }}
                                 >
                                     Add Accessorial

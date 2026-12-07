@@ -591,7 +591,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
             // 4. Return the newly structured row object
             return {
                 shipmentId: shipmentId,
-                shipmentPRONo: shipmentId, // Kept empty as requested
+                shipmentPRONo: shipmentDetails?.shipmentProNumber ?? "", // Kept empty as requested
                 customerName: customerDetails?.customerName ?? "",
                 origin: formatAddress(shipper),
                 destination: formatAddress(consignee),

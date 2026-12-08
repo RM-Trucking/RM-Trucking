@@ -473,7 +473,7 @@ export default function HomePage() {
             >
                 {/* The components within this boundary are protected */}
                 <SharedHomePageHeader title="Shipment Building" buttonText='New Shipment' onButtonClick={onClickOfNewDashboard} />
-                {/* <Stack
+                <Stack
                     direction={{ xs: 'column', md: 'row' }}
                     spacing={1}
                     sx={{
@@ -619,7 +619,7 @@ export default function HomePage() {
                     </Box>
 
 
-                </Stack> */}
+                </Stack>
                 {/* Actions Section Container */}
                 <Stack
                     direction="row"

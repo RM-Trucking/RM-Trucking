@@ -1,6 +1,5 @@
 import PropTypes from 'prop-types';
-import React from 'react';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
     Box, Stack, Typography, Button, Dialog,
@@ -21,7 +20,7 @@ import convertLocalToET from '../../utils/timeConversion';
 import {
     getShipmentBuildData, setError, setOperationalMessage as setShipmentBuildOperationalMessage, setSelectedShipmentBuildObj, setSelectedShipments,
     setSelectedShipmentObjects,
-    setSelectedDelRowObj, setSelectedDelName,
+    setSelectedDelRowObj, setSelectedDelName, getFilterShipmentBuildData,
 } from '../../redux/slices/shipmentbuilding';
 import {
     setOperationalMessage,
@@ -46,7 +45,6 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
     const pagination = useSelector((state) => state?.shipmentbuildingdata?.shipmentBuildPagination);
     const operationalMessage = useSelector((state) => state?.shipmentdata?.operationalMessage);
     const shipmentSuccess = useSelector((state) => state?.shipmentdata?.shipmentSuccess);
-    const shipmentBuildSearchStr = useSelector((state) => state?.shipmentbuildingdata?.shipmentBuildSearchStr);
     const error = useSelector((state) => state?.shipmentbuildingdata?.error);
     const carrierList = useSelector((state) => state?.shipmentbuildingdata?.carrierList);
     const selectedDelName = useSelector((state) => state?.shipmentbuildingdata?.selectedDelName);
@@ -70,6 +68,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
     const [selectedRowIds, setSelectedRowIds] = useState([]);
     const [delSubmitModalOpen, setDelSubmitModalOpen] = useState(false);
     const [actionType, setActionType] = useState('');
+    const consolidatedFilterObj = useSelector((state) => state?.shipmentbuildingdata?.consolidatedFilterObj);
 
 
     const handleUserMenu = (event) => {
@@ -548,6 +547,7 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
         //     pageSize: paginationModel.pageSize,
         // }));
         // dispatch(setSelectedShipments([]));
+        
     }, []);
     useEffect(() => {
         if (shipmentSuccess && operationalMessage) {
@@ -557,14 +557,28 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
     useEffect(() => {
         if (location.pathname !== PATH_DASHBOARD.shipmentBuilding.root) return;
         setShipmentViewTableData([]);
-        dispatch(getShipmentBuildData({
-            pageNo: paginationModel.page,
+        const pageParams = {
+            pageNo: paginationModel.page + 1,
             pageSize: paginationModel.pageSize,
-        }));
+        };
+
+        const timeoutId = setTimeout(() => {
+            if (consolidatedFilterObj?.routing) {
+                dispatch(getFilterShipmentBuildData({
+                    ...pageParams,
+                    routing: consolidatedFilterObj.routing,
+                }));
+            } else {
+                dispatch(getShipmentBuildData(pageParams));
+            }
+        }, 250);
+
+        return () => clearTimeout(timeoutId);
     }, [
         location.pathname,
         paginationModel.page,
         paginationModel.pageSize,
+        consolidatedFilterObj?.routing,
         dispatch,
     ]);
     const transformDataGridRows = (apiResponseArray) => {
@@ -632,28 +646,6 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
         }
     }, [selectedShipments])
 
-    const pendingFetchTimeoutRef = React.useRef(null);
-
-    const debouncedGetShipmentBuildData = React.useCallback((params) => {
-        // 1. Cancel the previous pending API call if the user clicked another page quickly
-        if (pendingFetchTimeoutRef.current) {
-            clearTimeout(pendingFetchTimeoutRef.current);
-        }
-
-        // 2. Set a small delay (e.g., 250ms). Only the last click will fire.
-        pendingFetchTimeoutRef.current = setTimeout(() => {
-            dispatch(getShipmentBuildData(params));
-        }, 250); // 250ms is ideal for rapid page changing
-    }, [dispatch]);
-
-    // Clean up the timeout if the component unmounts
-    React.useEffect(() => {
-        return () => {
-            if (pendingFetchTimeoutRef.current) clearTimeout(pendingFetchTimeoutRef.current);
-        };
-    }, []);
-
-
     return (
         <>
 
@@ -697,24 +689,6 @@ export default function ShipmentViewTable({ watchedConsolidateFlag, control, set
                     onPaginationModelChange={(newModel) => {
                         if (!newModel) return;
                         setPaginationModel(newModel);
-
-                        // Use the debounced wrapper here
-                        debouncedGetShipmentBuildData({
-                            pageNo: newModel.page + 1,
-                            pageSize: newModel.pageSize,
-                            searchStr: shipmentBuildSearchStr,
-                        });
-                    }}
-                    onPageChange={(newPage) => {
-                        dispatch(getShipmentBuildData({ pageNo: newPage + 1, pageSize: pagination?.pageSize || 10, searchStr: shipmentBuildSearchStr, }));
-                    }}
-                    onPageSizeChange={(newPageSize) => {
-                        // Use the debounced wrapper here
-                        debouncedGetShipmentBuildData({
-                            pageNo: 1,
-                            pageSize: newPageSize,
-                            searchStr: shipmentBuildSearchStr,
-                        });
                     }}
                     pageSizeOptions={[5, 10, 50, 100]}
                     rowCount={isNaN(parseInt(pagination?.totalRecords, 10)) ? 0 : parseInt(pagination.totalRecords, 10)}

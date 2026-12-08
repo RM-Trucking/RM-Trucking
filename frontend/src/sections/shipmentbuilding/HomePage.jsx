@@ -25,7 +25,7 @@ import SharedSearchField from '../shared/SharedSearchField';
 import ShipmentViewTable from './ShipmentViewTable';
 
 import {
-    setError, getCarrierTerminalDropdown, setSelectedShipmentBuildObj, setLineHaulSameDelDiff, setConsolidatedFilterObj, getFilterShipmentBuildData
+    setError, getCarrierTerminalDropdown, setSelectedShipmentBuildObj, setLineHaulSameDelDiff, setConsolidatedFilterObj
 } from '../../redux/slices/shipmentbuilding';
 import WeightAlert from './WeightAlert';
 import AddressAlert from './AddressAlert';
@@ -72,7 +72,6 @@ export default function HomePage() {
     const carrierTerminalDropdown = useSelector((state) => state?.shipmentbuildingdata?.carrierTerminalDropdown);
     const selectedShipments = useSelector((state) => state?.shipmentbuildingdata?.selectedShipments);
     const shipmentViewData = useSelector((state) => state?.shipmentbuildingdata?.shipmentViewData);
-    const shipmentBuildPagination = useSelector((state) => state?.shipmentbuildingdata?.shipmentBuildPagination);
     const isSelectingCarrierRef = useRef(false);
     const [selectCarrierSearchValue, setSelectCarrierSearchValue] = useState('');
     const [showWeightLimitAlert, setShowWeightLimitAlert] = useState(false);
@@ -800,6 +799,7 @@ export default function HomePage() {
                     control={control}
                     errors={errors}
                     handleSubmit={handleSubmit}
+                    setValue={setValue}
                     onSubmit={(data) => {
                         console.log("Form values captured directly from Hook Form state: ", data);
                         // setting filter data of consolidate
@@ -817,11 +817,6 @@ export default function HomePage() {
                         dispatch(setConsolidatedFilterObj(consolFilterObj));
                         if (data.routing) {
                             setValue('consolidateFlag', true);
-                            dispatch(getFilterShipmentBuildData({
-                                pageNo: shipmentBuildPagination?.page || 1,
-                                pageSize: shipmentBuildPagination?.pageSize || 10,
-                                routing: data.routing,
-                            }))
                         } else {
                             setValue('consolidateFlag', false);
                         }

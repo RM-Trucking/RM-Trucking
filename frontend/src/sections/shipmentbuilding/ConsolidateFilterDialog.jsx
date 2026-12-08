@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Dialog,
     DialogTitle,
@@ -16,9 +16,16 @@ import { Controller } from 'react-hook-form';
 import CloseIcon from '@mui/icons-material/Close';
 import { useDispatch, useSelector } from '../../redux/store';
 
-export default function ConsolidateFilterDialog({ open, handleClose, control, errors, handleSubmit, onSubmit }) {
+export default function ConsolidateFilterDialog({ open, handleClose, control, errors, handleSubmit, onSubmit, setValue }) {
     const dispatch = useDispatch();
     const consolidatedFilterObj = useSelector((state) => state?.shipmentbuildingdata?.consolidatedFilterObj);
+
+    useEffect(() => {
+        if (open) {
+            setValue('routing', consolidatedFilterObj?.routing ?? '');
+        }
+    }, [open, consolidatedFilterObj?.routing, setValue]);
+
     return (
         <Dialog
             open={open}
